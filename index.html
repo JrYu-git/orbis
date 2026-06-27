@@ -47,9 +47,12 @@
     flex-direction: column;
     gap: 6px;
     min-width: 320px;
-    max-height: 680px;
-    overflow: hidden;
+    max-height: 820px;
+    overflow-y: auto;
   }
+  #sidebar::-webkit-scrollbar { width: 6px; }
+  #sidebar::-webkit-scrollbar-track { background: #0a0a1a; }
+  #sidebar::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
   .panel {
     background: #12122a;
     border: 1px solid #2a2a5a;
@@ -59,28 +62,36 @@
     flex-shrink: 0;
   }
   #panel-status { height: auto; flex-shrink: 0; }
-  #panel-log { height: 90px; display: flex; flex-direction: column; flex-shrink: 0; }
-  #panel-rank { height: 260px; display: flex; flex-direction: column; flex-shrink: 0; }
-  #rank-body { display: flex; flex: 1; overflow: hidden; gap: 6px; min-height: 0; align-items: flex-start; }
-  #rank-left { flex: 0 0 130px; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
-  #rank-right { flex: 1 1 auto; overflow: auto; min-width: 0; }
-  #rank-right::-webkit-scrollbar { width: 3px; }
-  #rank-right::-webkit-scrollbar-track { background: #0a0a1a; }
-  #rank-right::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  #panel-log { height: auto; max-height: 140px; display: flex; flex-direction: column; flex-shrink: 0; }
+  #panel-rank { height: auto; display: flex; flex-direction: column; flex-shrink: 0; }
+  #rank-body { display: flex; gap: 6px; min-height: 0; align-items: flex-start; }
+  #rank-left { flex: 0 0 130px; display: flex; flex-direction: column; align-items: center; }
+  #rank-right { flex: 1 1 auto; min-width: 0; }
   #country-grid { display: grid; grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(10, 15px); gap: 1px; font-size: 9px; line-height: 1; }
   .cg-cell { width: 15px; height: 15px; display: flex; align-items: center; justify-content: center; border-radius: 1px; color: #fff; font-weight: bold; text-shadow: 0 0 2px #000; overflow: hidden; }
   .cg-dead { opacity: 0.2; }
-  #pie-legend { max-height: 50px; overflow-y: auto; line-height: 1.5; font-size: 8px; flex-shrink: 0; width: 100%; }
-  #pie-legend::-webkit-scrollbar { width: 3px; }
-  #pie-legend::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
-  #panel-god  { flex: 1 1 auto; min-height: 100px; display: flex; flex-direction: column; overflow: hidden; }
-  #god-info { flex: 1; overflow-y: auto; }
-  #panel-alliance-list { flex-shrink: 0; max-height: 160px; display: flex; flex-direction: column; }
+  #pie-legend { line-height: 1.5; font-size: 8px; flex-shrink: 0; width: 100%; }
+  #panel-god  { flex: 0 0 auto; min-height: 100px; display: flex; flex-direction: column; }
+  #god-info { flex: 1; }
+  #panel-alliance-list { flex-shrink: 0; display: flex; flex-direction: column; }
   #panel-alliance-list h3 { flex-shrink: 0; }
-  #alliance-list { flex: 1; overflow-y: auto; font-size: 0.78em; }
-  #alliance-list::-webkit-scrollbar { width: 4px; }
-  #alliance-list::-webkit-scrollbar-track { background: #0a0a1a; }
-  #alliance-list::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  #panel-country-info { flex-shrink: 0; display: flex; flex-direction: column; }
+  #panel-country-info h3 { flex-shrink: 0; }
+  #country-info-body { line-height: 1.7; }
+  .ci-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid #1a1a2a; }
+  .ci-label { color: #888; }
+  .ci-value { color: #e0e0e0; font-weight: bold; }
+  .ci-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid #2a2a5a; }
+  .ci-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 1px solid #555; }
+  .ci-name { font-size: 1.1em; font-weight: bold; }
+  .ci-alliance { font-size: 0.85em; color: #aaa; }
+  .ci-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 0.8em; font-weight: bold; margin-left: 4px; }
+  .ci-badge-alive { background: #1a3a1a; color: #4f4; }
+  .ci-badge-dead { background: #3a1a1a; color: #f44; }
+  .ci-badge-buff { background: #3a2a00; color: #fc4; }
+  .ci-section { margin-top: 6px; padding-top: 4px; border-top: 1px solid #1a1a2a; }
+  .ci-section-title { color: #7eb8ff; font-size: 0.85em; margin-bottom: 3px; }
+  #alliance-list { font-size: 0.78em; }
   #panel-log h3, #panel-rank h3 { flex-shrink: 0; margin-bottom: 2px; padding-bottom: 2px; }
   .panel h3 {
     color: #7eb8ff;
@@ -92,7 +103,6 @@
   #turn-info { font-size: 0.82em; line-height: 1.5; }
   #turn-info span { color: #ffd700; font-weight: bold; }
   #log-box {
-    flex: 1; overflow-y: auto;
     font-size: 0.75em; line-height: 1.4; color: #b0b0c0;
   }
   #log-box::-webkit-scrollbar { width: 5px; }
@@ -384,6 +394,12 @@
       <h3>🏳 联盟排名</h3>
       <div id="alliance-list" style="font-size:0.78em;line-height:1.6;overflow-y:auto;max-height:140px;"></div>
     </div>
+    <div class="panel" id="panel-country-info">
+      <h3>📋 国家详情</h3>
+      <div id="country-info-body" style="font-size:0.80em;line-height:1.7;">
+        <i style="color:#666;">点击地图上的国家查看详情</i>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -411,6 +427,9 @@ const REBELLION_INFLUENCE_SCALE = 0.015; // additional chance per influence poin
 // God mode
 const GOD_BUFF_DEFAULT_TURNS = 5;
 const METEOR_DEFAULT_RADIUS = 1; // 3x3 area
+
+// 当前选中国家(用于右侧详情面板)
+let selectedCountryId = null;
 
 const ZONE_AP = { core: 4, mid: 2, outer: 1 };
 const ZONE_DEF_EMPTY = { core: 4, mid: 2, outer: 1 };
@@ -1297,6 +1316,16 @@ function render() {
       ctx.setLineDash([]);
     }
   }
+
+  // Highlight selected country (玩家在右侧详情面板查看的目标)
+  if (selectedCountryId !== null && G.countries[selectedCountryId]) {
+    const sel = G.countries[selectedCountryId];
+    ctx.strokeStyle = '#ffea00';
+    ctx.lineWidth = 2.5;
+    for (const [r, c] of sel.cells) {
+      ctx.strokeRect(c*CELL+2, r*CELL+2, CELL-4, CELL-4);
+    }
+  }
 }
 
 // ============================================================
@@ -1399,6 +1428,7 @@ function updateAllianceList() {
 }
 
 function updateLog() {
+  if (!G) return;
   const box = document.getElementById('log-box');
   const entries = G.log.slice(-120).reverse();
   box.innerHTML = entries.map(e =>
@@ -1406,7 +1436,121 @@ function updateLog() {
   ).join('');
 }
 
-function updateAll() { render(); updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); }
+// 渲染国家详情面板(右下角空置区域)
+function renderCountryInfo() {
+  const body = document.getElementById('country-info-body');
+  if (!body) return;
+  if (!G) { body.innerHTML = '<i style="color:#666;">游戏尚未开始</i>'; return; }
+  if (selectedCountryId === null || !G.countries[selectedCountryId]) {
+    body.innerHTML = '<i style="color:#666;">点击地图上的国家查看详情</i>';
+    return;
+  }
+  const c = G.countries[selectedCountryId];
+  const a = G.alliances[c.allianceId];
+
+  // 计算领土分布(按区域)
+  const zoneDist = { core: 0, mid: 0, outer: 0 };
+  let totalDefLeft = 0, totalDefMax = 0;
+  for (const [r, cc] of c.cells) {
+    const cell = G.map[r][cc];
+    zoneDist[cell.zone]++;
+    totalDefLeft += cell.defLeft;
+    totalDefMax += ZONE_DEF_OWNED[cell.zone];
+  }
+
+  // 计算相邻敌国与同联盟邻国
+  const neighbors = new Set();
+  const allyNeighbors = new Set();
+  for (const [r, cc] of c.cells) {
+    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+      const nr = r+dr, nc = cc+dc;
+      if (nr<0||nr>=GRID||nc<0||nc>=GRID) continue;
+      const oc = G.map[nr][nc];
+      if (oc.owner === null || oc.owner === c.id) continue;
+      const oc_ = G.countries[oc.owner];
+      if (oc_.allianceId === c.allianceId) allyNeighbors.add(oc.owner);
+      else neighbors.add(oc.owner);
+    }
+  }
+
+  // 被谁灭的
+  const killer = c.killedBy !== null ? G.countries[c.killedBy] : null;
+  const killerA = killer ? G.alliances[killer.allianceId] : null;
+  const origA = G.alliances[c.originalAllianceId];
+
+  const statusText = c.eliminated
+    ? (c.cells.length > 0 ? '<span style="color:#f80;">叛乱中</span>' : '<span style="color:#888;">已消灭</span>')
+    : '<span style="color:#0f0;">存活</span>';
+
+  // 联盟血统判定
+  const isLoyal = c.allianceId === c.originalAllianceId;
+  const bloodColor = isLoyal ? '#0f0' : '#f80';
+  const bloodText = isLoyal ? '忠于祖国' : '已易帜';
+
+  // 衰败率
+  const decline = c.peakCells > 0 ? (c.peakCells / Math.max(1, c.cells.length)) : 1;
+  const declineText = c.cells.length === 0 ? '—' : (decline >= 1.5 ? '<span style="color:#f44;">严重衰败</span>' : decline >= 1.1 ? '<span style="color:#fa0;">略有衰败</span>' : '<span style="color:#0f0;">强盛</span>');
+
+  let html = '';
+  // 头部:国名 + 联盟色块
+  html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #333;">`;
+  html += `<div style="width:28px;height:28px;background:${a.color};border:2px solid #fff;border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:1.1em;">${c.name}</div>`;
+  html += `<div style="flex:1;"><div style="font-size:1.1em;font-weight:bold;">${c.name}国</div><div style="color:${a.color};">${a.name}${a.eliminated?' (已灭)':''}</div></div>`;
+  html += `<div style="text-align:right;font-size:0.85em;">${statusText}</div>`;
+  html += `</div>`;
+
+  // 基础信息
+  html += `<div style="margin-bottom:6px;"><b>📊 基础信息</b></div>`;
+  html += `<div>• 编号: #${c.id}</div>`;
+  html += `<div>• 出生联盟: <span style="color:${origA.color}">${origA.name}</span> <span style="color:${bloodColor};font-size:0.9em;">(${bloodText})</span></div>`;
+  html += `<div>• 行动点(AP): <b>${c.actionPoints}</b></div>`;
+  html += `<div>• 击杀数: <b style="color:#f80;">${c.killCount}</b></div>`;
+  if (killer) html += `<div>• 死于: <span style="color:#f44;">${killer.name}(${killerA.name})</span></div>`;
+
+  // 领土信息
+  html += `<div style="margin-top:6px;margin-bottom:6px;"><b>🗺 领土 (${c.cells.length} 格)</b></div>`;
+  html += `<div>• 历史峰值: <b>${c.peakCells}</b> 格</div>`;
+  html += `<div>• 衰败率: ${declineText}</div>`;
+  html += `<div>• 区域分布: 核心区 <b>${zoneDist.core}</b> · 中区 <b>${zoneDist.mid}</b> · 外区 <b>${zoneDist.outer}</b></div>`;
+  if (c.cells.length > 0) {
+    const defPct = totalDefMax > 0 ? Math.round(totalDefLeft / totalDefMax * 100) : 0;
+    const defColor = defPct >= 70 ? '#0f0' : defPct >= 30 ? '#fa0' : '#f44';
+    html += `<div>• 总防御值: <b>${totalDefLeft}</b> / ${totalDefMax} <span style="color:${defColor};">(${defPct}%)</span></div>`;
+    const sample = c.cells.slice(0, 3);
+    html += `<div style="color:#888;font-size:0.9em;">• 样例坐标: ${sample.map(([r,cc])=>`[${r},${cc}]`).join(' ')}${c.cells.length>3?' ...':''}</div>`;
+  }
+
+  // 加成状态
+  if (c.atkBuffTurns > 0 || c.defBuffTurns > 0) {
+    html += `<div style="margin-top:6px;margin-bottom:6px;"><b>✨ 临时加成</b></div>`;
+    if (c.atkBuffTurns > 0) html += `<div>• ⚔ 攻击×2: <span style="color:#f80;">剩 ${c.atkBuffTurns} 回合</span></div>`;
+    if (c.defBuffTurns > 0) html += `<div>• 🛡 防御×2: <span style="color:#0af;">剩 ${c.defBuffTurns} 回合</span></div>`;
+  }
+
+  // 邻国
+  if (c.cells.length > 0 && (neighbors.size > 0 || allyNeighbors.size > 0)) {
+    html += `<div style="margin-top:6px;margin-bottom:6px;"><b>👁 邻国</b></div>`;
+    if (neighbors.size > 0) {
+      const list = [...neighbors].slice(0, 5).map(id => {
+        const oc = G.countries[id];
+        const oa = G.alliances[oc.allianceId];
+        return `<span style="color:${oa.color}">${oc.name}</span>`;
+      }).join('、');
+      html += `<div>• 接壤敌国(${neighbors.size}): ${list}${neighbors.size>5?'...':''}</div>`;
+    }
+    if (allyNeighbors.size > 0) {
+      const list = [...allyNeighbors].slice(0, 5).map(id => {
+        const oc = G.countries[id];
+        return `<span style="color:${G.alliances[oc.allianceId].color}">${oc.name}</span>`;
+      }).join('、');
+      html += `<div>• 接壤友军(${allyNeighbors.size}): ${list}${allyNeighbors.size>5?'...':''}</div>`;
+    }
+  }
+
+  body.innerHTML = html;
+}
+
+function updateAll() { render(); updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); renderCountryInfo(); }
 
 // ============================================================
 //  GOD MODE
@@ -1443,11 +1587,20 @@ function updateGodPanel() {
 
 canvas.addEventListener('click', (e) => {
   if (!G || G.phase === 'ready' || G.phase === 'finished') return;
-  if (!godState.mode) return;
   const rect = canvas.getBoundingClientRect();
   const gc = Math.floor((e.clientX - rect.left) / CELL);
   const gr = Math.floor((e.clientY - rect.top) / CELL);
   if (gr < 0 || gr >= GRID || gc < 0 || gc >= GRID) return;
+
+  // 非上帝模式:点击国家即选中并在右侧显示详情
+  if (!godState.mode) {
+    const cell = G.map[gr][gc];
+    if (cell.owner === null) return;
+    selectedCountryId = cell.owner;
+    render();
+    renderCountryInfo();
+    return;
+  }
 
   if (godState.mode === 'atk' || godState.mode === 'def') {
     const cell = G.map[gr][gc];
@@ -1851,6 +2004,9 @@ document.getElementById('btn-reset').addEventListener('click', () => {
   document.getElementById('btn-split').style.outline = '';
   document.getElementById('btn-revolt').style.outline = '';
   G = null;
+  selectedCountryId = null;
+  const ciBody = document.getElementById('country-info-body');
+  if (ciBody) ciBody.innerHTML = '<i style="color:#666;">点击地图上的国家查看详情</i>';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   (function drawBlank() {
     for (let r = 0; r < GRID; r++)

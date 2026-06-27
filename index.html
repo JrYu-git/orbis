@@ -264,21 +264,22 @@
     <p>一张地图被分成若干格子，每格属于一个国家。国家组成联盟，联盟之间互相攻伐。<strong>只剩一个联盟存活时，游戏结束。</strong></p>
     <p>你不需要操控任何国家——它们会自己打。你唯一的身份是<strong>上帝</strong>。</p>
 
-    <h2>📐 先看一个 4×4 迷你地图</h2>
+    <h2>📐 看一段迷你模拟</h2>
+    <p>这是一个 6×6 的简化地图（<strong>无外/中/核心之分</strong>），4 个联盟各 1 个国家轮流行动，自动跑给你看：</p>
     <div class="intro-demo">
       <div class="intro-demo-canvas">
-        <canvas id="intro-mini-map" class="mini-map" width="208" height="208"></canvas>
+        <canvas id="intro-mini-map" class="mini-map" width="240" height="320"></canvas>
       </div>
       <div class="intro-demo-text">
-        <p>这是一个 4×4 的演示地图，有 <strong>4 个联盟</strong>（红🔴、蓝🔵、绿🟢、橙🟠），每个联盟 2 个国家。</p>
-        <p>地图分 <strong>3 圈</strong>：</p>
+        <p>每回合:</p>
         <ul>
-          <li><em>外圈</em>（深紫底）：每格 1 分</li>
-          <li><em>中圈</em>（深蓝底）：每格 2 分</li>
-          <li><em>核心</em>（深棕底）：每格 4 分</li>
+          <li>每个国家按 <strong>AP 从低到高</strong> 顺序行动(弱国先手)</li>
+          <li>该国会找相邻的<strong>敌方或空地</strong>用 AP 进攻</li>
+          <li>AP ≥ 防御 → <strong>占领</strong>;否则磨血</li>
+          <li>国家被完全打光就 <strong>淘汰</strong></li>
+          <li>最后只剩 1 个联盟时游戏结束</li>
         </ul>
-        <p>中心的格子最值钱，越外面越便宜——所以大家都会往中间打。</p>
-        <p>每格底部有一条<strong>血条</strong>（绿→黄→红），表示防御值。打掉防御 = 占领该格。</p>
+        <p style="color:#ffd700;">观察左图:格子颜色在变化,白色脉冲线标记当前行动的国家,底部小条是血量。</p>
       </div>
     </div>
 
@@ -2062,108 +2063,482 @@ document.getElementById('speed-slider').addEventListener('input', (e) => {
 })();
 
 // ============================================================
-//  INTRO SCREEN - 迷你示例地图 + 进入按钮
+//  INTRO SCREEN - 6x6 动画模拟(简化版,无外/中/核心区分)
 // ============================================================
-(function drawIntroMiniMap() {
+(function startIntroMiniSim() {
   const mc = document.getElementById('intro-mini-map');
   if (!mc) return;
   const mctx = mc.getContext('2d');
-  const S = 52; // cell size for 4x4 demo
+  const N = 6;          // 6x6 grid
 
-  // 4x4 zones: outer=0,0/0,1/0,2/0,3/1,0/1,3/2,0/2,3/3,0/3,1/3,2/3,3
-  //             mid=1,1/1,2/2,1/2,2
-  //             core = none (4x4 has no true core, let's make center 2x2 as core for demo)
-  function miniZone(r, c) {
-    if (r >= 1 && r <= 2 && c >= 1 && c <= 2) return 'core';
-    return 'outer';
+  const TOP = 0;
+  const S = 36;            // cell size
+  const STATUS_H = 18;
+  const AP_H = 72;
+  const HINT_H = 14;
+
+  // canvas 总高 = 地图 + 状态行 + AP 槽 + 底部说明
+  mc.width = 240;          // 6*36=216,加 24 padding
+  mc.height = N*S + STATUS_H + AP_H + HINT_H;
+  const W = mc.width, H = mc.height;
+
+  // 4 alliances, 1 country each (simplified)
+  const A_COLOR = ['#e74c3c', '#3498db', '#2ecc71', '#e67e22'];
+  const A_NAME  = ['红盟', '蓝盟', '绿盟', '橙盟'];
+  const NATIONS = 4;
+
+  // Build country list
+  const countries = [];
+  for (let i = 0; i < NATIONS; i++) {
+    countries.push({
+      id: i, name: A_NAME[i], color: A_COLOR[i],
+      allianceId: i, cells: [], eliminated: false,
+      killCount: 0, actionPoints: 0,
+    });
   }
-  const miniBg = { core: '#4a2a1a', outer: '#1a0a2a' };
 
-  // Demo ownership: 4 alliances, 2 countries each
-  // Red(0): A(0,0), B(0,1)  Blue(1): C(0,2), D(0,3)
-  // Green(2): E(1,0), F(1,1) Orange(3): G(1,2), H(1,3)
-  // Rows 2-3: mixed
-  // Red: (2,0),(3,0)  Blue: (2,3),(3,3)  Green: (2,1),(3,1)  Orange: (2,2),(3,2)
-  // Core (1,1) owned by Green-F, (1,2) owned by Orange-G
-  const miniOwner = [
-    [0, 0, 1, 1],   // row 0
-    [2, 2, 3, 3],   // row 1
-    [0, 2, 3, 1],   // row 2
-    [0, 2, 3, 1],   // row 3
-  ];
-  const miniDef = [
-    [2, 2, 2, 2],
-    [2, 8, 8, 2],
-    [2, 2, 2, 2],
-    [2, 2, 2, 2],
-  ];
-  const miniMaxDef = [
-    [2, 2, 2, 2],
-    [2, 8, 8, 2],
-    [2, 2, 2, 2],
-    [2, 2, 2, 2],
-  ];
-  const miniAllianceOf = [0, 0, 1, 1, 2, 2, 3, 3]; // country → alliance
-  const miniColor = ['#e74c3c', '#3498db', '#2ecc71', '#e67e22'];
-  const miniName = ['甲','乙','丙','丁','戊','己','庚','辛'];
+  // Grid state
+  const owner = Array.from({length:N}, () => Array(N).fill(-1));
+  const def   = Array.from({length:N}, () => Array(N).fill(0));
+  const MAX_DEF = 4;  // 简化版:每格防御上限统一为 4
 
-  // Draw
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      const x = c * S, y = r * S;
-      const z = miniZone(r, c);
-      // Background
-      mctx.fillStyle = miniBg[z];
-      mctx.fillRect(x, y, S, S);
-      // Owner color
-      const cid = miniOwner[r][c];
-      const aid = miniAllianceOf[cid];
-      mctx.fillStyle = hexAlpha(miniColor[aid], 0.7);
-      mctx.fillRect(x + 2, y + 2, S - 4, S - 4);
-      // Grid
-      mctx.strokeStyle = '#1a1a2a';
-      mctx.lineWidth = 0.5;
-      mctx.strokeRect(x, y, S, S);
-      // Zone border (core)
-      if (z === 'core') {
-        mctx.strokeStyle = '#555588';
-        mctx.lineWidth = 1.5;
-        mctx.strokeRect(x, y, S, S);
-      }
-      // Defense bar
-      const pct = miniDef[r][c] / miniMaxDef[r][c];
-      mctx.fillStyle = '#001100';
-      mctx.fillRect(x + 2, y + S - 6, S - 4, 4);
-      mctx.fillStyle = pct > 0.5 ? '#00cc44' : pct > 0.25 ? '#ffaa00' : '#ff3300';
-      mctx.fillRect(x + 2, y + S - 6, (S - 4) * pct, 4);
-      // Country tag
-      mctx.fillStyle = '#ffffffcc';
-      mctx.font = 'bold 14px sans-serif';
-      mctx.textAlign = 'center';
-      mctx.textBaseline = 'middle';
-      mctx.fillText(miniName[cid], x + S / 2, y + S / 2 - 3);
-      // AP hint
-      mctx.font = '9px sans-serif';
-      mctx.fillStyle = '#aaa';
-      mctx.fillText('AP', x + S / 2, y + S / 2 + 10);
+  // Init: each nation placed on 1 corner of the 6x6 grid
+  // 随机打乱出生象限,避免"红-蓝固定对角、绿-橙固定对角"的对称开局
+  const cornerCells = [
+    [[0,0],[0,1],[1,0],[1,1]],  // TL
+    [[0,4],[0,5],[1,4],[1,5]],  // TR
+    [[5,0],[5,1],[4,0],[4,1]],  // BL
+    [[5,4],[5,5],[4,4],[4,5]],  // BR
+  ];
+  const corners = cornerCells.slice();
+  for (let i = corners.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [corners[i], corners[j]] = [corners[j], corners[i]];
+  }
+  for (let i = 0; i < NATIONS; i++) {
+    const cells = corners[i].slice(0, 2);  // 每个盟 2 格
+    for (const [r,c] of cells) countries[i].cells.push([r,c]);
+    for (const [r,c] of cells) {
+      owner[r][c] = i;
+      def[r][c] = MAX_DEF;
     }
   }
-  // Zone labels
-  mctx.fillStyle = '#888';
-  mctx.font = '10px sans-serif';
-  mctx.textAlign = 'center';
-  mctx.fillText('外圈(1pt)', S * 0.5, S * 0 - 4 < 0 ? 10 : S * 0 - 4);
-  mctx.fillText('核心(4pt)', S * 1.5, S * 1.5);
-  // Legend below
-  mctx.font = '11px sans-serif';
-  const legY = S * 4 + 10;
-  for (let i = 0; i < 4; i++) {
-    mctx.fillStyle = miniColor[i];
-    mctx.fillRect(i * 52, legY, 12, 12);
-    mctx.fillStyle = '#ccc';
-    mctx.textAlign = 'left';
-    mctx.fillText(['红联盟','蓝联盟','绿联盟','橙联盟'][i], i * 52 + 16, legY + 10);
+
+  // Game state
+  let turn = 0;
+  let currentActor = 0;   // index in countries (sorted by AP)
+  let stepPhase = 'think';  // 'think' -> 'attack' -> pause
+  let attackAnim = null;    // {fromR,fromC,toR,toC,aid,t,total,hit,defBefore}
+  let pauseFrames = 0;
+  let winner = -1;          // -1 means no winner yet
+
+  function recomputeAP() {
+    // aggression 一次性固定,小波动(0.9~1.1),不主导 AP,只作为性格修正
+    for (const c of countries) {
+      if (c.aggression === undefined) c.aggression = 0.9 + Math.random() * 0.2;
+    }
+    for (const c of countries) {
+      if (c.eliminated) { c.actionPoints = 9999; continue; }
+      const cells = c.cells.length;
+      const killBonus = c.killCount * 3;  // 击杀加成,鼓励持续进攻
+      // 领土×2(基础扩张力) + 击杀加成
+      // 注:介绍页 4 盟各 1 国,同盟人数恒为 1,故不再使用"5-队"平摊
+      c.actionPoints = Math.max(1, Math.round((cells * 2 + killBonus) * c.aggression));
+    }
   }
+
+  // 缓存当前回合的 actor 顺序,避免每帧 order() 抖动导致 AP 槽闪烁
+  let turnOrder = null;
+  function order() {
+    if (turnOrder) return turnOrder;
+    // AP 升序;相同时用一次性的 per-country jitter 决定,整回合内稳定
+    const arr = countries
+      .map((c, idx) => ({c, idx, jitter: Math.random()}))
+      .filter(o => !o.c.eliminated)
+      .sort((a,b) => (a.c.actionPoints - b.c.actionPoints) || (a.jitter - b.jitter));
+    turnOrder = arr;
+    return turnOrder;
+  }
+  function refreshOrder() { turnOrder = null; order(); }
+
+  function pickTarget(actor) {
+    // 严格相邻(4-邻接,不含对角);可攻击:相邻空地 / 相邻敌方
+    // 概率分布:
+    //   35% 优先打敌方(最弱池随机)
+    //   20% 跳过敌人,抢相邻空地
+    //   25% 完全随机(空地 or 敌方都可能)
+    //   20% 啃最强的敌方(把最弱格留给队友)
+    const adj = [[-1,0],[1,0],[0,-1],[0,1]];
+    const enemies = [];
+    const empties = [];
+    for (const [r,c] of actor.cells) {
+      for (const [dr,dc] of adj) {
+        const nr = r+dr, nc = c+dc;
+        if (nr<0||nr>=N||nc<0||nc>=N) continue;
+        if (owner[nr][nc] === -1) empties.push([nr,nc]);
+        else if (owner[nr][nc] !== actor.allianceId) {
+          enemies.push({r:nr,c:nc,def:def[nr][nc],aid:owner[nr][nc]});
+        }
+      }
+    }
+
+    const roll = Math.random();
+    // 25% 随机(空地 or 敌方)
+    if (roll < 0.25) {
+      const all = [...empties.map(([r,c])=>({r,c,aid:-1})), ...enemies];
+      if (all.length) {
+        const p = all[Math.floor(Math.random()*all.length)];
+        return {type: p.aid===-1?'empty':'enemy', r:p.r, c:p.c, aid:p.aid};
+      }
+    }
+    // 20% 啃最强敌人(避开最弱)
+    if (roll < 0.45 && enemies.length > 1) {
+      const sorted = enemies.slice().sort((a,b) => b.def - a.def);
+      const p = sorted[Math.floor(Math.random()*sorted.length)];
+      return {type:'enemy', r:p.r, c:p.c, aid:p.aid};
+    }
+    // 35% 打最弱池(默认行为)
+    if ((roll < 0.80 || !empties.length) && enemies.length) {
+      enemies.sort((a,b) => a.def - b.def);
+      const cut = Math.max(1, Math.ceil(enemies.length * 0.6));
+      const pool = enemies.slice(0, cut);
+      const p = pool[Math.floor(Math.random()*pool.length)];
+      return {type:'enemy', r:p.r, c:p.c, aid:p.aid};
+    }
+    // 20% 抢相邻空地
+    if (empties.length) {
+      const p = empties[Math.floor(Math.random()*empties.length)];
+      return {type:'empty', r:p[0], c:p[1], aid:-1};
+    }
+    // 实在没目标,再回头看敌人
+    if (enemies.length) {
+      enemies.sort((a,b) => a.def - b.def);
+      const p = enemies[0];
+      return {type:'enemy', r:p.r, c:p.c, aid:p.aid};
+    }
+    return null;
+  }
+
+  function tryAttack(actor) {
+    // 无次数上限,只要 AP ≥ 1 且能选到目标就一直行动(AP 用完才换下家)
+    if (actor.actionPoints < 1) { actor._actedThisTurn = 999; return false; }
+    const tgt = pickTarget(actor);
+    if (!tgt) { actor._actedThisTurn = 999; return false; }
+    const ap = actor.actionPoints;
+    const defBefore = def[tgt.r][tgt.c];
+    let hit = false, dmg = 0, conquerThreshold = 0, apCost = 0;
+    if (tgt.type === 'empty') {
+      // 空地:1 AP,直接占领(满血)
+      apCost = 1;
+      if (ap < apCost) { actor._actedThisTurn = 999; return false; }
+      hit = true;
+      owner[tgt.r][tgt.c] = actor.allianceId;
+      def[tgt.r][tgt.c] = MAX_DEF;
+      actor.cells.push([tgt.r, tgt.c]);
+    } else {
+      // ===== 攻占地块 =====
+      // 规则(贴近主游戏):
+      //   - 当 def=0 时,1 击必占(不会反复磨血空血)
+      //   - 当 def>0 时,必须 ap >= def 才占(30% 概率改磨血)
+      //   - 磨血:固定扣 1 点,1 AP
+      //   - 占领后血量重置为 MAX_DEF
+      conquerThreshold = defBefore;  // 必须 ap >= def 才能占
+      const willConquer = (ap >= conquerThreshold) && (Math.random() > 0.3 || defBefore === 0);
+      if (willConquer) {
+        // 攻占消耗 = 目标防御(至少 1),体现"硬骨头更贵"
+        apCost = Math.max(1, defBefore);
+        if (ap < apCost) { actor._actedThisTurn = 999; return false; }
+        hit = true;
+        const prevAid = owner[tgt.r][tgt.c];
+        const prevCountry = countries.find(x => x.allianceId === prevAid && !x.eliminated);
+        if (prevCountry) prevCountry.cells = prevCountry.cells.filter(([pr,pc]) => !(pr===tgt.r && pc===tgt.c));
+        owner[tgt.r][tgt.c] = actor.allianceId;
+        def[tgt.r][tgt.c] = MAX_DEF;
+        actor.cells.push([tgt.r, tgt.c]);
+        if (prevCountry && prevCountry.cells.length === 0) {
+          prevCountry.eliminated = true;
+          actor.killCount++;
+        }
+      } else {
+        // 磨血:1 AP,扣 1 点
+        apCost = 1;
+        if (ap < apCost) { actor._actedThisTurn = 999; return false; }
+        dmg = 1;
+        const defAfter = defBefore - dmg;
+        if (defAfter <= 0) {
+          // 磨血到 0:格变空地,任何人都可以占领
+          const prevAid = owner[tgt.r][tgt.c];
+          const prevCountry = countries.find(x => x.allianceId === prevAid && !x.eliminated);
+          if (prevCountry) prevCountry.cells = prevCountry.cells.filter(([pr,pc]) => !(pr===tgt.r && pc===tgt.c));
+          owner[tgt.r][tgt.c] = -1;
+          def[tgt.r][tgt.c] = 0;
+        } else {
+          def[tgt.r][tgt.c] = defAfter;
+        }
+      }
+    }
+    actor._actedThisTurn = (actor._actedThisTurn || 0) + 1;
+    // 扣 AP(允许多次行动,直到 AP 不足或无目标)
+    actor.actionPoints -= apCost;
+    // 动画起点:actor 的 cells 中离 target 最近的格 — 防止横跨地图的飞线
+    let best = actor.cells[0], bestD = Infinity;
+    for (const [r,c] of actor.cells) {
+      const d = Math.abs(r - tgt.r) + Math.abs(c - tgt.c);
+      if (d < bestD) { bestD = d; best = [r, c]; }
+    }
+    attackAnim = {
+      fromR: best[0], fromC: best[1],
+      toR: tgt.r, toC: tgt.c,
+      aid: actor.allianceId,
+      t: 0, total: 32,
+      hit, defBefore, defAfter: def[tgt.r][tgt.c],
+      dmg, conquerThreshold, ap,
+      apCost, actorId: actor.id
+    };
+    return true;
+  }
+
+  function applyAttackResult() {
+    // 动画结束回调:AP 已在 tryAttack 里按动作成本扣除
+    // 换下家的条件:AP 耗尽 / 无目标
+    const a = attackAnim;
+    if (!a) return;
+    const actor = countries[a.actorId];
+    if (actor) {
+      if (actor.actionPoints < 1) {
+        currentActor++;
+      }
+      // AP 还有余,则 currentActor 不变,tick() 会让该国再行动一次
+    } else {
+      currentActor++;
+    }
+    checkWinner();
+  }
+
+  function checkWinner() {
+    const alive = countries.filter(c => !c.eliminated);
+    if (alive.length <= 1) {
+      winner = alive.length === 1 ? alive[0].id : -1;
+    }
+  }
+
+  function draw() {
+    mctx.fillStyle = '#0a0a1a';
+    mctx.fillRect(0, 0, W, H);
+
+    // ===== 1. 地图格子 =====
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        const x = c*S, y = TOP + r*S;
+        mctx.fillStyle = '#14143a';
+        mctx.fillRect(x, y, S, S);
+        if (owner[r][c] !== -1) {
+          const col = A_COLOR[owner[r][c]];
+          mctx.fillStyle = hexAlpha(col, 0.78);
+          mctx.fillRect(x+1, y+1, S-2, S-2);
+        }
+        mctx.strokeStyle = '#252548';
+        mctx.lineWidth = 0.5;
+        mctx.strokeRect(x, y, S, S);
+        // Defense bar
+        if (owner[r][c] !== -1) {
+          const pct = def[r][c] / MAX_DEF;
+          mctx.fillStyle = '#001100';
+          mctx.fillRect(x+2, y+S-5, S-4, 3);
+          mctx.fillStyle = pct > 0.5 ? '#00cc44' : pct > 0.25 ? '#ffaa00' : '#ff3300';
+          mctx.fillRect(x+2, y+S-5, (S-4)*pct, 3);
+        }
+      }
+    }
+
+    // ===== 2. 当前 actor 的呼吸白边(慢脉动,避免疯狂闪烁) =====
+    const ord = order();
+    if (ord.length && winner === -1) {
+      const cur = ord[currentActor % ord.length].c;
+      if (!cur.eliminated) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 700);
+        mctx.strokeStyle = `rgba(255,255,255,${0.4 + pulse*0.5})`;
+        mctx.lineWidth = 2;
+        for (const [r,c] of cur.cells) {
+          mctx.strokeRect(c*S+1, TOP+r*S+1, S-2, S-2);
+        }
+      }
+    }
+
+    // ===== 3. 攻击连线 + 飘字 =====
+    if (attackAnim) {
+      const a = attackAnim;
+      const fx = a.fromC*S + S/2, fy = TOP + a.fromR*S + S/2;
+      const tx = a.toC*S + S/2, ty = TOP + a.toR*S + S/2;
+      const k = a.t / a.total;
+      // 攻击线:从起点到目标,渐变粗细
+      mctx.strokeStyle = A_COLOR[a.aid];
+      mctx.lineWidth = 2 + 2*k;
+      mctx.beginPath(); mctx.moveTo(fx,fy); mctx.lineTo(tx,ty); mctx.stroke();
+      // 沿线的"飞弹"小圆
+      const px = fx + (tx-fx)*k, py = fy + (ty-fy)*k;
+      mctx.fillStyle = '#fff';
+      mctx.beginPath(); mctx.arc(px, py, 3, 0, Math.PI*2); mctx.fill();
+      // 终点爆裂环
+      if (k > 0.55) {
+        const r2 = 4 + 18*(k-0.55)/0.45;
+        mctx.strokeStyle = a.hit ? `rgba(255,200,80,${(1-k)*0.9})` : `rgba(255,80,80,${(1-k)*0.7})`;
+        mctx.lineWidth = 2;
+        mctx.beginPath(); mctx.arc(tx,ty,r2,0,Math.PI*2); mctx.stroke();
+        mctx.fillStyle = a.hit ? `rgba(255,200,80,${(1-k)*0.4})` : `rgba(255,80,80,${(1-k)*0.3})`;
+        mctx.beginPath(); mctx.arc(tx,ty,r2*0.5,0,Math.PI*2); mctx.fill();
+      }
+      // 飘字:显示本次行动结果
+      if (k > 0.6 && !a._textShown) {
+        a._textShown = true;
+        a._textY = ty - 8;
+      }
+      if (a._textShown) {
+        const fade = Math.max(0, 1 - (k - 0.6) / 0.4);
+        const rise = (k - 0.6) * 18;
+        const label = a.hit ? `⚔ 占领!` : `🛡 磨血 -${a.dmg||0}`;
+        mctx.font = 'bold 13px sans-serif';
+        mctx.textAlign = 'center';
+        mctx.fillStyle = `rgba(255,235,${a.hit?120:160},${fade})`;
+        mctx.strokeStyle = `rgba(0,0,0,${fade*0.7})`;
+        mctx.lineWidth = 2;
+        mctx.strokeText(label, tx, a._textY - rise);
+        mctx.fillText(label, tx, a._textY - rise);
+      }
+    }
+
+    // ===== 4. 状态行(回合 + 行动方 + 存活) =====
+    const ord2 = order();
+    let actorName = winner !== -1 ? '—' : (ord2.length ? ord2[currentActor % ord2.length].c.name : '-');
+    mctx.fillStyle = '#1a1a2a';
+    mctx.fillRect(0, N*S, W, STATUS_H);
+    mctx.fillStyle = '#ffd700';
+    mctx.font = 'bold 11px sans-serif';
+    mctx.textAlign = 'left';
+    mctx.fillText(`回合 ${turn}`, 4, N*S + 13);
+    mctx.textAlign = 'center';
+    mctx.fillStyle = winner !== -1 ? '#888' : '#fff';
+    mctx.fillText(`行动:${actorName}`, W/2, N*S + 13);
+    mctx.textAlign = 'right';
+    mctx.fillStyle = '#aaa';
+    mctx.fillText(`存活 ${countries.filter(c => !c.eliminated).length}/${NATIONS}`, W-4, N*S + 13);
+
+    // ===== 5. AP 槽:4 个国家一排 =====
+    const slotW = W / NATIONS;
+    for (let i = 0; i < NATIONS; i++) {
+      const c = countries[i];
+      const sx = i * slotW, sy = N*S + STATUS_H;
+      // 槽底
+      mctx.fillStyle = '#0e0e26';
+      mctx.fillRect(sx+2, sy+2, slotW-4, AP_H-4);
+      mctx.strokeStyle = '#252548';
+      mctx.lineWidth = 1;
+      mctx.strokeRect(sx+2, sy+2, slotW-4, AP_H-4);
+      // 联盟色顶条
+      mctx.fillStyle = c.color;
+      mctx.fillRect(sx+2, sy+2, slotW-4, 4);
+      // 国家名
+      mctx.fillStyle = c.eliminated ? '#555' : c.color;
+      mctx.font = 'bold 10px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.fillText(c.eliminated ? `${c.name}✗` : c.name, sx + slotW/2, sy + 18);
+      // AP 数字
+      mctx.fillStyle = c.eliminated ? '#555' : '#fff';
+      mctx.font = 'bold 14px sans-serif';
+      mctx.fillText(`AP ${c.actionPoints === 9999 ? '-' : c.actionPoints}`, sx + slotW/2, sy + 36);
+      // 累计到 1 即可行动的进度条(AP ≥ 1 即可攻击)
+      const ap = c.actionPoints;
+      if (ap !== 9999) {
+        const barX = sx+8, barY = sy+44, barW = slotW-16, barH = 6;
+        mctx.fillStyle = '#001100';
+        mctx.fillRect(barX, barY, barW, barH);
+        const fill = Math.min(1, ap / 8);
+        // 渐变填充
+        const grad = mctx.createLinearGradient(barX, 0, barX+barW, 0);
+        grad.addColorStop(0, c.color);
+        grad.addColorStop(1, '#ffd700');
+        mctx.fillStyle = grad;
+        mctx.fillRect(barX, barY, barW*fill, barH);
+        // "READY" 静态细黄边:只在 ap≥2 且本回合尚未行动时画,避免和当前 actor 的白边同时闪烁
+        if (ap >= 2 && !c.eliminated && !c._actedThisTurn) {
+          mctx.strokeStyle = 'rgba(255,235,0,0.55)';
+          mctx.lineWidth = 1;
+          mctx.strokeRect(barX-0.5, barY-0.5, barW+1, barH+1);
+        }
+      }
+      // 当前 actor 的槽整框高亮(慢脉动,与地图上的白边同频)
+      if (ord2.length && ord2[currentActor % ord2.length].c === c && winner === -1 && !c.eliminated) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 700);
+        mctx.strokeStyle = `rgba(255,255,255,${0.5 + pulse*0.4})`;
+        mctx.lineWidth = 2;
+        mctx.strokeRect(sx+1, sy+1, slotW-2, AP_H-2);
+      }
+      // 击杀数
+      mctx.fillStyle = c.eliminated ? '#444' : '#aaa';
+      mctx.font = '9px sans-serif';
+      mctx.fillText(`击杀 ${c.killCount} · 领土 ${c.cells.length}`, sx + slotW/2, sy + AP_H - 8);
+    }
+
+    // ===== 6. 底部说明 =====
+    mctx.fillStyle = '#666';
+    mctx.font = '9px sans-serif';
+    mctx.textAlign = 'left';
+    mctx.fillText('AP=领土×2+击杀×3 · 占领=目标防御点 · 磨血=1点 · AP用完才换下家', 4, N*S + STATUS_H + AP_H + 14);
+
+    // ===== 7. 胜利横幅 =====
+    if (winner !== -1) {
+      mctx.fillStyle = 'rgba(0,0,0,0.55)';
+      mctx.fillRect(0, TOP, W, N*S);
+      mctx.fillStyle = '#ffd700';
+      mctx.font = 'bold 20px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.fillText(`${A_NAME[winner]} 胜利!`, W/2, TOP + N*S/2 - 6);
+      mctx.font = '11px sans-serif';
+      mctx.fillStyle = '#ccc';
+      mctx.fillText('点击下方按钮进入正式战场 →', W/2, TOP + N*S/2 + 16);
+    }
+  }
+
+  function tick() {
+    if (winner !== -1) { draw(); requestAnimationFrame(tick); return; }
+    if (attackAnim) {
+      attackAnim.t++;
+      if (attackAnim.t >= attackAnim.total) {
+        applyAttackResult();
+        attackAnim = null;
+        pauseFrames = 10;
+      }
+      draw();
+      requestAnimationFrame(tick);
+      return;
+    }
+    if (pauseFrames > 0) { pauseFrames--; draw(); requestAnimationFrame(tick); return; }
+    const ord = order();
+    if (ord.length === 0) { draw(); requestAnimationFrame(tick); return; }
+    if (currentActor >= ord.length) {
+      turn++;
+      recomputeAP();
+      // 新回合:重置"每国只能打一次"标记,刷新顺序缓存
+      for (const c of countries) c._actedThisTurn = false;
+      refreshOrder();
+      currentActor = 0;
+      const ord2 = order();
+      if (ord2.length === 0) { checkWinner(); draw(); requestAnimationFrame(tick); return; }
+    }
+    const actor = ord[currentActor % ord.length].c;
+    if (actor.eliminated) { currentActor++; draw(); requestAnimationFrame(tick); return; }
+    const acted = tryAttack(actor);
+    if (!acted) {
+      // no target => pass (still consume turn slot)
+      currentActor++;
+    }
+    draw();
+    requestAnimationFrame(tick);
+  }
+
+  recomputeAP();
+  draw();
+  requestAnimationFrame(tick);
 })();
 
 // Enter game button

@@ -525,7 +525,7 @@ const METEOR_DEFAULT_RADIUS = 1; // 3x3 area
 // 当前选中国家(用于右侧详情面板)
 let selectedCountryId = null;
 
-const ZONE_AP = { core: 4, mid: 2, outer: 1 };
+const ZONE_AP = { core: 3, mid: 2, outer: 1 };  // P0: core 4→3 降低核心区垄断价值
 const ZONE_DEF_EMPTY = { core: 4, mid: 2, outer: 1 };
 const ZONE_DEF_OWNED = { core: 8, mid: 4, outer: 2 };
 const ZONE_BG = { core: '#3a1800', mid: '#001830', outer: '#180030' };
@@ -541,6 +541,7 @@ const SPLIT_MAX_CHANCE    = 0.85; // 单次最高触发概率
 const SPLIT_MIN_RATIO     = 0.10; // 分裂走至少10%的总AP
 const SPLIT_MAX_RATIO     = 0.25; // 最多25%
 const SPLIT_MIN_COUNTRIES = 3;    // 至少分裂走3国
+const UNDERDOG_SCALE = 0.5; // P0: 弱势补偿系数(领土越少AP补偿越多)
 
 // 额外颜色池（分裂新联盟用）
 const EXTRA_COLORS = [
@@ -707,6 +708,7 @@ function createGame(cfg) {
     log: [], lastTurnTotalAP: Array(ALLIANCES).fill(0),
     turnCaptureLog: {}, // { defenderId: { attackerId: cellsLost, ... } }
     nextAllianceId: ALLIANCES, // 分裂产生的新联盟从此ID开始
+    avgCells: 0, // P0: 初始化平均领土数，防止NaN
     godMode: { active: false, type: null, pendingBuffTurns: GOD_BUFF_DEFAULT_TURNS },
   };
 }
@@ -749,19 +751,34 @@ function weightedRandom(items, weights) {
 function calcActionPoints(country) {
   if (country.eliminated) return 0;
   const alliance = G.alliances[country.allianceId];
+
+  // 1. 领土AP（核心区已降为3）
   let territoryAP = 0;
   for (const [r, c] of country.cells) {
     territoryAP += ZONE_AP[getZone(r, c)];
   }
+
+  // 2. 队友加成（死亡队友越多，加成越高）
   const aliveTeammates = alliance.countries.filter(
     cid => !G.countries[cid].eliminated
   ).length;
   const teamBonus = COUNTRIES_PER_ALLIANCE - aliveTeammates;
-  const killBonus = country.killCount * 2;
-  return Math.max(0, territoryAP + teamBonus + killBonus);
+
+  // 3. P0: 击杀奖励降低（×2→×1.5，加天花板10）
+  const killBonus = Math.min(country.killCount * 1.5, 10);
+
+  // 4. P0: 弱势补偿（领土低于平均值越多，补偿越高）
+  const underdogBonus = Math.max(0, Math.floor((G.avgCells - country.cells.length) * UNDERDOG_SCALE));
+
+  return Math.max(1, Math.round(territoryAP + teamBonus + killBonus + underdogBonus));
 }
 
 function refreshAllActionPoints() {
+  // P0: 预先计算平均领土数（用于弱势补偿）
+  const aliveCountries = G.countries.filter(c => !c.eliminated);
+  const totalCells = aliveCountries.reduce((s, c) => s + c.cells.length, 0);
+  G.avgCells = aliveCountries.length > 0 ? totalCells / aliveCountries.length : 0;
+
   for (const c of G.countries) c.actionPoints = calcActionPoints(c);
 }
 
@@ -841,15 +858,17 @@ function getAttackTargets(country) {
     const aHate = isEmpty ? hatedOrder.length : (hateRank[t.allianceId] ?? 999);
     const canCapture = t.defLeft <= myAP;
 
-    // Base priority score (lower = more urgent)
+    // Base priority score (lower = higher priority)
     let score = 0;
+    // P0: 区域价值权重（核心>中圈>外圈，score越低=越优先）
+    const zoneValue = { core: 3, mid: 2, outer: 1 }[getZone(t.r, t.c)];
     if (!canCapture) {
       score = 10000 + t.defLeft; // can't capture → lowest priority
     } else {
       if (isEmpty) {
-        score = 500 + t.defLeft; // empty cells: moderate priority, prefer low def
+        score = 500 - zoneValue * 50 + t.defLeft; // 高价值区域优先
       } else {
-        score = aHate * 10 + t.defLeft; // enemy cells: hate first, then low def
+        score = aHate * 10 - zoneValue * 30 + t.defLeft; // 仇恨+区域价值
       }
     }
     return { ...t, score };
@@ -1054,9 +1073,9 @@ function checkBetrayals() {
     if (defCells >= bestAtkCells * 0.1) continue;
 
     const betrayIndex = getBetrayalIndex(defender);
-    const baseChance = 0.12;
-    const scale = 0.25;
-    const chance = Math.min(0.95, baseChance + betrayIndex * scale);
+    const baseChance = 0.06;  // P0: 基础概率 12%→6%
+    const scale = 0.18;       // P0: 缩放系数 0.25→0.18
+    const chance = Math.min(0.70, baseChance + betrayIndex * scale);  // P0: 上限 95%→70%
     if (Math.random() >= chance) continue;
 
     // === 叛变！ ===
@@ -1084,11 +1103,11 @@ function checkSplits() {
 
     const aliveMembers = alliance.countries.filter(cid => !G.countries[cid].eliminated);
     const count = aliveMembers.length;
-    if (count <= SPLIT_STABLE_COUNT) continue;
+    if (count <= Math.round(COUNTRIES_PER_ALLIANCE * 1.5)) continue;
 
     // 分裂概率：指数加权，超出越多概率飙升
     // P = min(MAX, 1 - 0.88^excess)  → 16国=12%, 18国=22.5%, 20国=31.6%, 25国=50%, 30国=63.5%
-    const excess = count - SPLIT_STABLE_COUNT;
+    const excess = count - Math.round(COUNTRIES_PER_ALLIANCE * 1.5);
     const chance = Math.min(SPLIT_MAX_CHANCE, 1 - Math.pow(0.88, excess));
     if (Math.random() >= chance) continue;
 

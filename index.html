@@ -483,6 +483,24 @@
     </div>
 
     <div class="setup-row">
+      <label>地图模式</label>
+      <div class="radio-group" id="setup-mapmode">
+        <label><input type="radio" name="mapmode" value="standard" checked> 标准地图 (同心三圈)</label>
+        <label><input type="radio" name="mapmode" value="random"> 随机地图 (虚空格+随机地形)</label>
+      </div>
+      <div class="setup-hint" id="mapmode-hint">标准: 三圈按距中心距离划分。随机: 虚空格不可占领, 三种地形(core/mid/outer)随机散布全图</div>
+    </div>
+
+    <div class="setup-row" id="setup-void-row" style="display:none;">
+      <label>虚空格密度</label>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <input type="range" id="setup-void-density" min="0" max="40" value="20" style="flex:1;">
+        <span id="setup-void-val" style="min-width:36px;text-align:right;font-weight:bold;color:#ffd700;">20%</span>
+      </div>
+      <div class="setup-hint">0%=无虚空, 20%=中等障碍, 40%=高度碎片化。生成时保证所有地块 4 连通(无孤岛)</div>
+    </div>
+
+    <div class="setup-row">
       <label>联盟数量</label>
       <input type="number" id="setup-alliances" min="2" max="10" value="10">
       <div class="setup-hint">范围 2~10。最少 2 盟(必须有敌对方)</div>
@@ -561,13 +579,9 @@ const EXTRA_COLORS = [
 var G = null;
 
 function getZone(r, c) {
-  // 按 GRID 比例自动分配三圈(外圈占比 ~50-60%, 给足够层数):
-  //   core 半径 ≈ GRID*0.18 (小核心区, 高价值)
-  //   mid  半径 ≈ GRID*0.32 (中等缓冲区)
-  //   其余 = 外圈 (大外围区, 易扩张)
-  // 例: GRID=12 → coreR=2,midR=4 (外圈56%)
-  //     GRID=20 → coreR=4,midR=6 (外圈64%, ~4层/侧)
-  //     GRID=28 → coreR=5,midR=9 (外圈59%, ~5层/侧)
+  // 随机地图模式: 从预生成的 zoneMap 读取
+  if (G && G.zoneMap) return G.zoneMap[r][c];
+  // 标准模式: 按切比雪夫距离计算同心三圈
   const coreR = Math.max(2, Math.round(GRID * 0.18));
   const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
   const center = (GRID - 1) / 2;
@@ -575,6 +589,143 @@ function getZone(r, c) {
   if (d < coreR) return 'core';
   if (d < midR)  return 'mid';
   return 'outer';
+}
+
+// ============================================================
+//  RANDOM MAP GENERATION (随机地图模式)
+// ============================================================
+// 虚空格颜色
+ZONE_BG.void = '#080810';
+
+/**
+ * 检查将 (r,c) 标记为虚空后,剩余地块是否仍然 4 连通
+ * @param {number} GRID - 地图大小
+ * @param {Set} voids - 已标记的虚空格集合 ("r,c" 字符串)
+ * @param {number} r, c - 待检查的格子
+ * @returns {boolean} true = 会断开连通,应跳过此格
+ */
+function wouldDisconnect(GRID, voids, r, c) {
+  const key = r + ',' + c;
+  if (voids.has(key)) return false;
+  const dirs = [[-1,0],[0,1],[1,0],[0,-1]];
+
+  // 找一个相邻的陆地格作为 BFS 种子
+  let seed = null;
+  for (const [dr, dc] of dirs) {
+    const nr = r + dr, nc = c + dc;
+    if (nr >= 0 && nr < GRID && nc >= 0 && nc < GRID && !voids.has(nr + ',' + nc)) {
+      seed = [nr, nc];
+      break;
+    }
+  }
+  if (!seed) return true; // 四周全是虚空 → 放置后此格变虚空,若它是最后一块陆地则全图虚空
+
+  // 统计总陆地格(排除待放置的 r,c)
+  let totalLand = 0;
+  for (let rr = 0; rr < GRID; rr++)
+    for (let cc = 0; cc < GRID; cc++)
+      if (!voids.has(rr + ',' + cc) && !(rr === r && cc === c)) totalLand++;
+
+  // BFS 从种子出发,统计可达格数
+  const visited = new Set([seed[0] + ',' + seed[1]]);
+  const queue = [seed];
+  let reached = 0;
+  while (queue.length > 0) {
+    const [cr, cc] = queue.shift();
+    reached++;
+    for (const [dr, dc] of dirs) {
+      const nr = cr + dr, nc = cc + dc;
+      if (nr < 0 || nr >= GRID || nc < 0 || nc >= GRID) continue;
+      const nkey = nr + ',' + nc;
+      if (visited.has(nkey) || voids.has(nkey) || (nr === r && nc === c)) continue;
+      visited.add(nkey);
+      queue.push([nr, nc]);
+    }
+  }
+  return reached < totalLand;
+}
+
+/**
+ * 生成随机地图: 虚空格聚簇 + 地形随机散布
+ * @param {number} GRID - 地图大小
+ * @param {number} voidDensity - 虚空格占比 (0~1)
+ * @returns {string[][]} 2D 数组, 每格为 'core'|'mid'|'outer'|'void'
+ */
+function generateRandomMap(GRID, voidDensity) {
+  const totalCells = GRID * GRID;
+  const targetVoids = Math.round(totalCells * voidDensity);
+  const voids = new Set(); // "r,c" 字符串
+
+  if (targetVoids > 0) {
+    // 聚簇种子数: 每 6~12 格一个种子, 保证聚簇感
+    const numSeeds = Math.max(2, Math.round(targetVoids / (6 + Math.random() * 6)));
+
+    for (let s = 0; s < numSeeds && voids.size < targetVoids; s++) {
+      let r = Math.floor(Math.random() * GRID);
+      let c = Math.floor(Math.random() * GRID);
+
+      // 每个种子的目标大小
+      const remaining = targetVoids - voids.size;
+      const clustersLeft = numSeeds - s;
+      const maxCluster = Math.ceil(remaining / clustersLeft);
+      const clusterSize = Math.max(2, Math.floor(maxCluster * (0.5 + Math.random() * 0.8)));
+
+      let placed = 0;
+      // 随机走最多 clusterSize*3 步 (留余量给连通性跳过)
+      for (let step = 0; step < clusterSize * 3 && placed < clusterSize && voids.size < targetVoids; step++) {
+        const key = r + ',' + c;
+        if (!voids.has(key) && !wouldDisconnect(GRID, voids, r, c)) {
+          voids.add(key);
+          placed++;
+        }
+        // 随机走向相邻格
+        const dirs = [[-1,0],[0,1],[1,0],[0,-1]];
+        const [dr, dc] = dirs[Math.floor(Math.random() * 4)];
+        r = Math.max(0, Math.min(GRID - 1, r + dr));
+        c = Math.max(0, Math.min(GRID - 1, c + dc));
+      }
+    }
+  }
+
+  // 计算标准模式下的 core/mid/outer 比例
+  const coreR = Math.max(2, Math.round(GRID * 0.18));
+  const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
+  const center = (GRID - 1) / 2;
+  let coreCount = 0, midCount = 0, outerCount = 0;
+  for (let r = 0; r < GRID; r++) {
+    for (let c = 0; c < GRID; c++) {
+      const d = Math.max(Math.abs(r - center), Math.abs(c - center));
+      if (d < coreR) coreCount++;
+      else if (d < midR) midCount++;
+      else outerCount++;
+    }
+  }
+  const total = coreCount + midCount + outerCount;
+
+  // 收集所有陆地格, 打乱后按比例分配地形
+  const landCells = [];
+  for (let r = 0; r < GRID; r++)
+    for (let c = 0; c < GRID; c++)
+      if (!voids.has(r + ',' + c)) landCells.push([r, c]);
+  shuffleArray(landCells);
+
+  const landTotal = landCells.length;
+  const targetCore = Math.round(landTotal * coreCount / total);
+  const targetMid  = Math.round(landTotal * midCount / total);
+
+  const grid = Array(GRID).fill(null).map(() => Array(GRID).fill('outer'));
+  for (let i = 0; i < landCells.length; i++) {
+    const [r, c] = landCells[i];
+    if (i < targetCore) grid[r][c] = 'core';
+    else if (i < targetCore + targetMid) grid[r][c] = 'mid';
+    else grid[r][c] = 'outer';
+  }
+  for (const key of voids) {
+    const [r, c] = key.split(',').map(Number);
+    grid[r][c] = 'void';
+  }
+
+  return grid;
 }
 
 // 100 国名池(可被用户编辑,setup 面板 textarea 装载这份)
@@ -646,12 +797,21 @@ function createGame(cfg) {
   cfg = cfg || { grid: GRID, alliances: ALLIANCES, perAlliance: COUNTRIES_PER_ALLIANCE };
   const usedNames = applyConfig(cfg);
 
+  // 生成地形图: 随机模式用 generateRandomMap, 标准模式用 null(回退到 getZone 距离公式)
+  const zoneMap = (cfg.mapMode === 'random') ? generateRandomMap(GRID, cfg.voidDensity || 0.2) : null;
+  // 局部 zone 查询: 优先用 zoneMap, 否则用 getZone(此时 G 还未赋值, getZone 走距离公式)
+  const cellZone = (r, c) => zoneMap ? zoneMap[r][c] : getZone(r, c);
+
   const map = [];
   for (let r = 0; r < GRID; r++) {
     map[r] = [];
     for (let c = 0; c < GRID; c++) {
-      const zone = getZone(r, c);
-      map[r][c] = { zone, owner: null, defLeft: ZONE_DEF_EMPTY[zone] };
+      const zone = cellZone(r, c);
+      if (zone === 'void') {
+        map[r][c] = { zone: 'void', owner: null, defLeft: 9999 };
+      } else {
+        map[r][c] = { zone, owner: null, defLeft: ZONE_DEF_EMPTY[zone] };
+      }
     }
   }
 
@@ -685,36 +845,51 @@ function createGame(cfg) {
     alliances[aid].countries.push(i);
   }
 
-  // Place on outer ring
+  // 放置国家初始领土: 优先 outer 格, 不够补 mid, 跳过 void
   const outerCells = [];
   for (let r = 0; r < GRID; r++)
-    for (let c = 0; c < GRID; c++)
-      if (getZone(r, c) === 'outer') outerCells.push([r, c]);
+    for (let c = 0; c < GRID; c++) {
+      if (map[r][c].zone === 'void') continue;
+      if (map[r][c].zone === 'outer') outerCells.push([r, c]);
+    }
   shuffleArray(outerCells);
   if (outerCells.length < TOTAL_COUNTRIES) {
-    // 外圈不够,允许放到中圈边缘
     const midCells = [];
     for (let r = 0; r < GRID; r++)
-      for (let c = 0; c < GRID; c++)
-        if (getZone(r, c) === 'mid') midCells.push([r, c]);
+      for (let c = 0; c < GRID; c++) {
+        if (map[r][c].zone === 'void') continue;
+        if (map[r][c].zone === 'mid') midCells.push([r, c]);
+      }
     shuffleArray(midCells);
     for (const cell of midCells) outerCells.push(cell);
   }
-  for (let i = 0; i < TOTAL_COUNTRIES; i++) {
+  if (outerCells.length < TOTAL_COUNTRIES) {
+    // 连 mid 都不够, 用 core 兜底
+    const coreCells = [];
+    for (let r = 0; r < GRID; r++)
+      for (let c = 0; c < GRID; c++) {
+        if (map[r][c].zone === 'void') continue;
+        if (map[r][c].zone === 'core') coreCells.push([r, c]);
+      }
+    shuffleArray(coreCells);
+    for (const cell of coreCells) outerCells.push(cell);
+  }
+  for (let i = 0; i < TOTAL_COUNTRIES && i < outerCells.length; i++) {
     const [r, c] = outerCells[i];
     map[r][c].owner = i;
-    map[r][c].defLeft = ZONE_DEF_OWNED[getZone(r, c)];
+    map[r][c].defLeft = ZONE_DEF_OWNED[map[r][c].zone];
     countries[i].cells.push([r, c]);
   }
 
   return {
     map, alliances, countries,
+    zoneMap,
     turn: 0, phase: 'ready',
     turnOrder: [], currentActorIdx: 0,
     log: [], lastTurnTotalAP: Array(ALLIANCES).fill(0),
-    turnCaptureLog: {}, // { defenderId: { attackerId: cellsLost, ... } }
-    nextAllianceId: ALLIANCES, // 分裂产生的新联盟从此ID开始
-    avgCells: 0, // P0: 初始化平均领土数，防止NaN
+    turnCaptureLog: {},
+    nextAllianceId: ALLIANCES,
+    avgCells: 0,
     godMode: { active: false, type: null, pendingBuffTurns: GOD_BUFF_DEFAULT_TURNS },
   };
 }
@@ -843,6 +1018,7 @@ function getAttackTargets(country) {
   for (const [r, c] of country.cells) {
     for (const [nr, nc] of getNeighbors(r, c)) {
       const cell = G.map[nr][nc];
+      if (cell.zone === 'void') continue;  // 虚空格不可攻击
       if (cell.owner === country.id) continue;
       if (cell.owner !== null && G.countries[cell.owner].allianceId === country.allianceId) continue;
       const key = `${nr},${nc}`;
@@ -908,6 +1084,7 @@ function attackCell(attacker, tr, tc) {
   if (ap <= 0) return;
 
   const cell = G.map[tr][tc];
+  if (cell.zone === 'void') return;  // 虚空格不可攻击
   const defenderId = cell.owner;
   const defender = defenderId !== null ? G.countries[defenderId] : null;
   const defAid = defender ? defender.allianceId : null;
@@ -1292,6 +1469,7 @@ function checkRebellions() {
     for (const [r, c] of allyCells) {
       for (const [nr, nc] of getNeighbors(r, c)) {
         const cell = G.map[nr][nc];
+        if (cell.zone === 'void') continue;  // 虚空格不可复国
         if (cell.owner !== null && bloodlineAidSet.has(G.countries[cell.owner].allianceId)) continue;
         candidateSet.add(`${nr},${nc}`);
       }
@@ -1482,6 +1660,24 @@ function render() {
       const cell = G.map[r][c];
       const x = c * CELL, y = r * CELL;
 
+      // 虚空格: 深色底 + X 纹路, 跳过其余渲染
+      if (cell.zone === 'void') {
+        ctx.fillStyle = '#080810';
+        ctx.fillRect(x, y, CELL, CELL);
+        ctx.strokeStyle = '#1a1a2e';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + 2);
+        ctx.lineTo(x + CELL - 2, y + CELL - 2);
+        ctx.moveTo(x + CELL - 2, y + 2);
+        ctx.lineTo(x + 2, y + CELL - 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#111120';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(x, y, CELL, CELL);
+        continue;
+      }
+
       ctx.fillStyle = ZONE_BG[cell.zone];
       ctx.fillRect(x, y, CELL, CELL);
 
@@ -1495,11 +1691,11 @@ function render() {
       ctx.lineWidth = 0.5;
       ctx.strokeRect(x, y, CELL, CELL);
 
-      // Zone boundary lines (用 GRID 比例计算) —— 使用外层声明的 _coreR/_midR/_center
-      if (r === Math.round(_center - _midR) || r === Math.round(_center + _midR) ||
+      // Zone boundary lines (仅标准模式, 随机模式无同心圈)
+      if (!G.zoneMap && (r === Math.round(_center - _midR) || r === Math.round(_center + _midR) ||
           c === Math.round(_center - _midR) || c === Math.round(_center + _midR) ||
           r === Math.round(_center - _coreR) || r === Math.round(_center + _coreR) ||
-          c === Math.round(_center - _coreR) || c === Math.round(_center + _coreR)) {
+          c === Math.round(_center - _coreR) || c === Math.round(_center + _coreR))) {
         ctx.strokeStyle = '#3a3a5a';
         ctx.lineWidth = 1;
         ctx.strokeRect(x, y, CELL, CELL);
@@ -1528,19 +1724,20 @@ function render() {
     }
   }
 
-  // Zone boundary outline rects —— 精确对齐到格子边界
-  // 偶数GRID时 center 有 .5, 范围是 2*R 格; 奇数GRID时 center 是整数, 范围是 2*R-1 格
-  ctx.strokeStyle = '#555588';
-  ctx.lineWidth = 1.5;
-  const _even = (GRID % 2 === 0);
-  const _midX = (_center - _midR + (_even ? 0.5 : 1)) * CELL;
-  const _midY = (_center - _midR + (_even ? 0.5 : 1)) * CELL;
-  const _midSize = (_even ? 2*_midR : 2*_midR - 1) * CELL;
-  ctx.strokeRect(_midX, _midY, _midSize, _midSize);
-  const _coreX = (_center - _coreR + (_even ? 0.5 : 1)) * CELL;
-  const _coreY = (_center - _coreR + (_even ? 0.5 : 1)) * CELL;
-  const _coreSize = (_even ? 2*_coreR : 2*_coreR - 1) * CELL;
-  ctx.strokeRect(_coreX, _coreY, _coreSize, _coreSize);
+  // Zone boundary outline rects —— 仅标准模式绘制(随机模式地形随机散布,无同心圈)
+  if (!G.zoneMap) {
+    ctx.strokeStyle = '#555588';
+    ctx.lineWidth = 1.5;
+    const _even = (GRID % 2 === 0);
+    const _midX = (_center - _midR + (_even ? 0.5 : 1)) * CELL;
+    const _midY = (_center - _midR + (_even ? 0.5 : 1)) * CELL;
+    const _midSize = (_even ? 2*_midR : 2*_midR - 1) * CELL;
+    ctx.strokeRect(_midX, _midY, _midSize, _midSize);
+    const _coreX = (_center - _coreR + (_even ? 0.5 : 1)) * CELL;
+    const _coreY = (_center - _coreR + (_even ? 0.5 : 1)) * CELL;
+    const _coreSize = (_even ? 2*_coreR : 2*_coreR - 1) * CELL;
+    ctx.strokeRect(_coreX, _coreY, _coreSize, _coreSize);
+  }
 
   // Highlight current actor
   if (G && G.phase === 'running' && G.currentActorIdx < G.turnOrder.length) {
@@ -2054,6 +2251,7 @@ canvas.addEventListener('click', (e) => {
     for (const [r, c] of allyCells) {
       for (const [nr, nc] of getNeighbors(r, c)) {
         const nbCell = G.map[nr][nc];
+        if (nbCell.zone === 'void') continue;  // 虚空格不可复国
         if (nbCell.owner !== null && bloodlineAidSet.has(G.countries[nbCell.owner].allianceId)) continue;
         candidateSet.add(`${nr},${nc}`);
       }
@@ -2163,17 +2361,21 @@ canvas.addEventListener('mousemove', (e) => {
   }
   const cell = G.map[r][c];
   const tip = document.getElementById('tooltip');
-  let html = `格子 [${r},${c}]<br>区域: ${{core:'核心(4pt)',mid:'中圈(2pt)',outer:'外圈(1pt)'}[cell.zone]}<br>`;
-  if (cell.owner !== null) {
-    const country = G.countries[cell.owner];
-    const alliance = G.alliances[country.allianceId];
-    html += `归属: ${country.name} (${alliance.name})<br>`;
-    html += `防御: ${cell.defLeft}/${ZONE_DEF_OWNED[cell.zone]}<br>`;
-    html += `该国领土: ${country.cells.length}格 AP:${country.actionPoints}`;
+  if (cell.zone === 'void') {
+    tip.innerHTML = `格子 [${r},${c}]<br>区域: <b style="color:#666;">虚空(不可占领)</b>`;
   } else {
-    html += `空地 防御: ${cell.defLeft}/${ZONE_DEF_EMPTY[cell.zone]}`;
+    let html = `格子 [${r},${c}]<br>区域: ${{core:'核心(3pt)',mid:'中圈(2pt)',outer:'外圈(1pt)',void:'虚空'}[cell.zone]}<br>`;
+    if (cell.owner !== null) {
+      const country = G.countries[cell.owner];
+      const alliance = G.alliances[country.allianceId];
+      html += `归属: ${country.name} (${alliance.name})<br>`;
+      html += `防御: ${cell.defLeft}/${ZONE_DEF_OWNED[cell.zone]}<br>`;
+      html += `该国领土: ${country.cells.length}格 AP:${country.actionPoints}`;
+    } else {
+      html += `空地 防御: ${cell.defLeft}/${ZONE_DEF_EMPTY[cell.zone]}`;
+    }
+    tip.innerHTML = html;
   }
-  tip.innerHTML = html;
   tip.style.display = 'block';
   tip.style.left = (e.clientX + 14) + 'px';
   tip.style.top  = (e.clientY + 14) + 'px';
@@ -2240,23 +2442,39 @@ function updateSetupSummary() {
   const total = alli * perA;
   const outerN = countOuterCells(grid);
   const names = parseNamesText(document.getElementById('setup-names').value);
+  const mapMode = document.querySelector('input[name="mapmode"]:checked')?.value || 'standard';
+  const voidPct = parseInt(document.getElementById('setup-void-density').value) || 0;
   const summary = document.getElementById('setup-summary');
   const lines = [
     `地图 ${grid}×${grid} · ${alli} 盟 × ${perA} 国/盟 = <b>${total} 国</b>`,
-    `三圈: 核心 ${Math.max(2, Math.round(grid*0.2))}半径 · 中圈 ${Math.max(Math.max(2,Math.round(grid*0.2))+2, Math.round(grid*0.4))}半径 · 外圈 ${outerN} 格`,
-    `单国队友加成 = ${perA} - 存活队友数 (solo 时 +${perA},全灭时 0)`,
   ];
+  if (mapMode === 'random') {
+    const totalCells = grid * grid;
+    const voidCells = Math.round(totalCells * voidPct / 100);
+    const landCells = totalCells - voidCells;
+    lines.push(`模式: <b>随机地图</b> · 虚空 ${voidCells} 格 (${voidPct}%) · 可占领 ${landCells} 格`);
+    lines.push(`地形: core/mid/outer 随机散布(按标准比例) · 4 连通保证无孤岛`);
+    if (landCells < total) {
+      lines.push(`⚠ 可占领格(${landCells})不够放 ${total} 国! 请降低虚空密度或减少国家数`);
+      summary.classList.add('error');
+    } else {
+      summary.classList.remove('error');
+    }
+  } else {
+    lines.push(`三圈: 核心 ${Math.max(2, Math.round(grid*0.2))}半径 · 中圈 ${Math.max(Math.max(2,Math.round(grid*0.2))+2, Math.round(grid*0.4))}半径 · 外圈 ${outerN} 格`);
+    lines.push(`单国队友加成 = ${perA} - 存活队友数 (solo 时 +${perA},全灭时 0)`);
+    if (outerN < total) {
+      const midN = grid * grid - (2*Math.max(2,Math.round(grid*0.2))-1)*(2*Math.max(2,Math.round(grid*0.2))-1) - outerN;
+      lines.push(`⚠ 外圈(${outerN} 格)不够放 ${total} 国!将借中圈 ${Math.max(0, total-outerN)} 格,战局可能开局混乱`);
+      summary.classList.add('error');
+    } else {
+      summary.classList.remove('error');
+    }
+  }
   if (names.length) {
     lines.push(`已填入 ${names.length} 个国名${names.length >= total ? '(将取前 '+total+' 个)' : '(不足部分将用 "国N" 补)'}`);
   } else {
     lines.push(`国名: 默认 100 省简称池(将取前 ${total} 个)`);
-  }
-  if (outerN < total) {
-    const midN = grid * grid - (2*Math.max(2,Math.round(grid*0.2))-1)*(2*Math.max(2,Math.round(grid*0.2))-1) - outerN;
-    lines.push(`⚠ 外圈(${outerN} 格)不够放 ${total} 国!将借中圈 ${Math.max(0, total-outerN)} 格,战局可能开局混乱`);
-    summary.classList.add('error');
-  } else {
-    summary.classList.remove('error');
   }
   summary.innerHTML = lines.join('<br>');
   // 同步 radio 选中样式
@@ -2264,10 +2482,18 @@ function updateSetupSummary() {
     const inp = lab.querySelector('input');
     lab.classList.toggle('selected', inp.checked);
   });
+  document.querySelectorAll('#setup-mapmode label').forEach(lab => {
+    const inp = lab.querySelector('input');
+    lab.classList.toggle('selected', inp.checked);
+  });
 }
 
 function openSetupModal() {
   document.getElementById('setup-grid').querySelector('input[value="20"]').checked = true;
+  document.querySelector('input[name="mapmode"][value="standard"]').checked = true;
+  document.getElementById('setup-void-row').style.display = 'none';
+  document.getElementById('setup-void-density').value = 20;
+  document.getElementById('setup-void-val').textContent = '20%';
   document.getElementById('setup-alliances').value = ALLIANCES;
   document.getElementById('setup-per-alliance').value = COUNTRIES_PER_ALLIANCE;
   // 预填当前国名(从 G 拿不到就空)
@@ -2286,10 +2512,21 @@ function readSetupConfig() {
   const alli = Math.max(2, Math.min(10, parseInt(document.getElementById('setup-alliances').value) || 2));
   const perA = Math.max(1, Math.min(10, parseInt(document.getElementById('setup-per-alliance').value) || 1));
   const names = parseNamesText(document.getElementById('setup-names').value);
-  return { grid, alliances: alli, perAlliance: perA, countryNames: names };
+  const mapMode = document.querySelector('input[name="mapmode"]:checked')?.value || 'standard';
+  const voidDensity = (parseInt(document.getElementById('setup-void-density').value) || 0) / 100;
+  return { grid, alliances: alli, perAlliance: perA, countryNames: names, mapMode, voidDensity };
 }
 
 document.querySelectorAll('input[name="grid"]').forEach(r => r.addEventListener('change', updateSetupSummary));
+document.querySelectorAll('input[name="mapmode"]').forEach(r => r.addEventListener('change', () => {
+  const isRandom = document.querySelector('input[name="mapmode"]:checked').value === 'random';
+  document.getElementById('setup-void-row').style.display = isRandom ? 'flex' : 'none';
+  updateSetupSummary();
+}));
+document.getElementById('setup-void-density').addEventListener('input', () => {
+  document.getElementById('setup-void-val').textContent = document.getElementById('setup-void-density').value + '%';
+  updateSetupSummary();
+});
 document.getElementById('setup-alliances').addEventListener('input', updateSetupSummary);
 document.getElementById('setup-per-alliance').addEventListener('input', updateSetupSummary);
 document.getElementById('setup-names').addEventListener('input', updateSetupSummary);
@@ -2320,7 +2557,7 @@ document.getElementById('btn-setup-confirm').addEventListener('click', () => {
   document.getElementById('btn-start').textContent = '↺ 重新开始';
   document.getElementById('btn-step').disabled = false;
   document.getElementById('btn-auto').disabled = false;
-  addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国`, 'info');
+  addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国${cfg.mapMode === 'random' ? ` · 随机地图(虚空${Math.round(cfg.voidDensity*100)}%)` : ''}`, 'info');
 });
 
 // ============================================================

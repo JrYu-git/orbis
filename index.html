@@ -133,6 +133,55 @@
   .alliance-detail { width: 100%; padding-left: 16px; color: #888; font-size: 0.85em; line-height: 1.5; }
   .alliance-detail span { margin-right: 8px; }
   .eliminated { opacity: 0.35; text-decoration: line-through; }
+  /* ===== Setup Modal ===== */
+  #setup-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.85);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 9999;
+  }
+  #setup-modal {
+    background: #15172a; color: #d0d0e0;
+    border: 1px solid #4a4a6a; border-radius: 12px;
+    padding: 28px 32px; width: min(720px, 92vw);
+    max-height: 90vh; overflow-y: auto;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.7);
+  }
+  #setup-modal h2 { margin: 0 0 18px 0; color: #ffe082; }
+  #setup-modal .setup-row { margin-bottom: 18px; }
+  #setup-modal label { display: block; font-weight: bold; margin-bottom: 6px; color: #c0c0d0; }
+  #setup-modal .setup-hint { font-size: 0.8em; color: #888; margin-top: 4px; }
+  #setup-modal .radio-group { display: flex; gap: 10px; flex-wrap: wrap; }
+  #setup-modal .radio-group label {
+    display: flex; align-items: center; gap: 6px;
+    background: #252840; padding: 8px 14px; border-radius: 6px;
+    cursor: pointer; font-weight: normal; margin: 0;
+    border: 2px solid transparent; transition: border-color 0.15s;
+  }
+  #setup-modal .radio-group label.selected { border-color: #ffe082; background: #353555; }
+  #setup-modal .radio-group input[type="radio"] { margin: 0; }
+  #setup-modal input[type="number"] {
+    background: #252840; color: #d0d0e0;
+    border: 1px solid #4a4a6a; border-radius: 4px;
+    padding: 6px 10px; width: 80px; font-size: 1em;
+  }
+  #setup-modal textarea {
+    width: 100%; min-height: 120px;
+    background: #0e1020; color: #d0d0e0;
+    border: 1px solid #4a4a6a; border-radius: 6px;
+    padding: 10px; font-family: monospace; font-size: 0.9em;
+    resize: vertical;
+  }
+  #setup-modal .summary {
+    background: #0e1020; border: 1px solid #4a4a6a;
+    border-radius: 6px; padding: 12px 14px;
+    margin: 12px 0; font-size: 0.9em; line-height: 1.7;
+  }
+  #setup-modal .summary.error { border-color: #e74c3c; color: #ff8a8a; }
+  #setup-modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+  #setup-modal .actions button { padding: 10px 24px; }
+  #btn-setup-confirm { background: #2a7a2a; color: #fff; }
+  #btn-setup-cancel  { background: #444; color: #ccc; }
   #btn-area {
     display: flex; flex-wrap: wrap; gap: 8px;
     margin: 10px 0;
@@ -412,15 +461,59 @@
   <button onclick="document.getElementById('win-screen').style.display='none'">关闭</button>
 </div>
 
+<!-- ===== 设置模态(开始游戏前) ===== -->
+<div id="setup-overlay" style="display:none;">
+  <div id="setup-modal">
+    <h2>⚙ 新对局设置</h2>
+
+    <div class="setup-row">
+      <label>地图大小</label>
+      <div class="radio-group" id="setup-grid">
+        <label><input type="radio" name="grid" value="12"> 12×12 (小,快战)</label>
+        <label><input type="radio" name="grid" value="20" checked> 20×20 (中,标准)</label>
+        <label><input type="radio" name="grid" value="28"> 28×28 (大,长局)</label>
+      </div>
+      <div class="setup-hint">三圈(外/中/核心)按地图大小自动分配:核心占 ~20% 半径,中圈占 ~40% 半径</div>
+    </div>
+
+    <div class="setup-row">
+      <label>联盟数量</label>
+      <input type="number" id="setup-alliances" min="2" max="10" value="10">
+      <div class="setup-hint">范围 2~10。最少 2 盟(必须有敌对方)</div>
+    </div>
+
+    <div class="setup-row">
+      <label>每盟国家数</label>
+      <input type="number" id="setup-per-alliance" min="1" max="10" value="10">
+      <div class="setup-hint">范围 1~10。总国家数 = 盟数 × 每盟国数(上限 100)。队友加成 = 此数 - 存活队友数</div>
+    </div>
+
+    <div class="setup-row">
+      <label>国家名(可编辑,每行一个 / 或逗号分隔)</label>
+      <textarea id="setup-names" placeholder="默认使用 100 个省简称池,多出自动填充,不足用 '国N' 补"></textarea>
+      <div class="setup-hint">留空则用默认 100 个省简称。修改后会按顺序取所需数量,多则丢弃,少则补 '国N'</div>
+    </div>
+
+    <div class="summary" id="setup-summary">—</div>
+
+    <div class="actions">
+      <button id="btn-setup-cancel">取消</button>
+      <button id="btn-setup-confirm">✓ 开始游戏</button>
+    </div>
+  </div>
+</div>
+
 <script>
 // ============================================================
 //  CONSTANTS
 // ============================================================
-const GRID = 20;
-const CELL = 26;
-const ALLIANCES = 10;
-const COUNTRIES_PER_ALLIANCE = 10;
-const TOTAL_COUNTRIES = 100;
+// 地图/联盟配置 - 运行时可被 setup 面板修改(createGame 时同步给 G)
+// 用 var (非 let) 以便在 vm.runInContext 沙箱中能通过 sandbox.X 访问
+var GRID = 20;
+var CELL = 26;
+var ALLIANCES = 10;
+var COUNTRIES_PER_ALLIANCE = 10;
+var TOTAL_COUNTRIES = ALLIANCES * COUNTRIES_PER_ALLIANCE;
 const RANDOM_WEIGHT = 0.25; // 25% randomness in AI decisions
 const REBELLION_BASE_CHANCE = 0.008; // base rebellion chance per eliminated country per turn
 const REBELLION_INFLUENCE_SCALE = 0.015; // additional chance per influence point
@@ -458,15 +551,94 @@ const EXTRA_COLORS = [
 // ============================================================
 //  GAME STATE
 // ============================================================
-let G = null;
+var G = null;
 
 function getZone(r, c) {
-  if (r >= 8 && r < 12 && c >= 8 && c < 12) return 'core';
-  if (r >= 4 && r < 16 && c >= 4 && c < 16) return 'mid';
+  // 按 GRID 比例自动分配三圈(外圈占比 ~50-60%, 给足够层数):
+  //   core 半径 ≈ GRID*0.18 (小核心区, 高价值)
+  //   mid  半径 ≈ GRID*0.32 (中等缓冲区)
+  //   其余 = 外圈 (大外围区, 易扩张)
+  // 例: GRID=12 → coreR=2,midR=4 (外圈56%)
+  //     GRID=20 → coreR=4,midR=6 (外圈64%, ~4层/侧)
+  //     GRID=28 → coreR=5,midR=9 (外圈59%, ~5层/侧)
+  const coreR = Math.max(2, Math.round(GRID * 0.18));
+  const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
+  const center = (GRID - 1) / 2;
+  const d = Math.max(Math.abs(r - center), Math.abs(c - center)); // 切比雪夫距离
+  if (d < coreR) return 'core';
+  if (d < midR)  return 'mid';
   return 'outer';
 }
 
-function createGame() {
+// 100 国名池(可被用户编辑,setup 面板 textarea 装载这份)
+const DEFAULT_COUNTRY_NAMES = [
+  // 联盟1 - 华北 (省简称)
+  '京','津','冀','晋','鲁','豫','石','唐','保','邯',
+  // 联盟2 - 东北 (省简称+城市)
+  '辽','吉','黑','沈','哈','长','大','鞍','抚','齐',
+  // 联盟3 - 华东沿海 (省简称+城市)
+  '沪','苏','浙','闽','赣','宁','杭','合','福','厦',
+  // 联盟4 - 华中 (省简称+城市)
+  '鄂','湘','汉','武','沙','株','潭','衡','岳','宜',
+  // 联盟5 - 华南 (省简称+城市)
+  '粤','桂','琼','深','广','珠','汕','莞','佛','南',
+  // 联盟6 - 西南 (省简称+城市)
+  '川','渝','黔','滇','藏','蓉','筑','昆','遵','丽',
+  // 联盟7 - 西北 (省简称+城市)
+  '陕','甘','青','新','西','兰','银','乌','敦','喀',
+  // 联盟8 - 港澳台
+  '港','澳','台','北','高','嘉','竹','花','澎','金',
+  // 联盟9 - 自治区 (简称+城市)
+  '蒙','壮','回','拉','呼','延','锡','海','赤','通',
+  // 联盟10 - 名都古邑
+  '镐','汴','邺','洛','宛','彭','越','郢','临','平',
+];
+const DEFAULT_ALLIANCE_NAMES = [
+  '华北','东北','华东沿海','华中','华南',
+  '西南','西北','港澳台','自治区','名都古邑',
+];
+
+// 扩展颜色池,支持 10 盟以上(虽然上限 10)
+const COLOR_POOL = [
+  '#e74c3c','#e67e22','#f1c40f','#2ecc71','#1abc9c',
+  '#3498db','#9b59b6','#e91e63','#00bcd4','#ff5722',
+];
+
+function applyConfig(cfg) {
+  // cfg: { grid: 12|20|28, alliances: 2~10, perAlliance: 1~10, countryNames?: string[] }
+  const grid = cfg.grid || 20;
+  const alli = Math.max(2, Math.min(10, cfg.alliances || 10));
+  const perA = Math.max(1, Math.min(10, cfg.perAlliance || 10));
+  GRID = grid;
+  // cell 像素按 GRID 反比缩放,保证 canvas 整体大小接近 520px
+  // GRID=12 → 38, GRID=20 → 26, GRID=28 → 18
+  CELL = Math.max(14, Math.round(520 / GRID));
+  ALLIANCES = alli;
+  COUNTRIES_PER_ALLIANCE = perA;
+  TOTAL_COUNTRIES = alli * perA;
+  // 同步 canvas 尺寸
+  const canvas = document.getElementById('mapCanvas');
+  if (canvas) {
+    canvas.width = GRID * CELL;
+    canvas.height = GRID * CELL;
+  }
+  // 处理国家名:用户列表 > 默认池
+  let names;
+  if (Array.isArray(cfg.countryNames) && cfg.countryNames.length) {
+    names = cfg.countryNames.slice(0, TOTAL_COUNTRIES);
+    // 不足则补「国N」
+    while (names.length < TOTAL_COUNTRIES) names.push('国' + (names.length + 1));
+  } else {
+    names = DEFAULT_COUNTRY_NAMES.slice(0, TOTAL_COUNTRIES);
+    while (names.length < TOTAL_COUNTRIES) names.push('国' + (names.length + 1));
+  }
+  return names;
+}
+
+function createGame(cfg) {
+  cfg = cfg || { grid: GRID, alliances: ALLIANCES, perAlliance: COUNTRIES_PER_ALLIANCE };
+  const usedNames = applyConfig(cfg);
+
   const map = [];
   for (let r = 0; r < GRID; r++) {
     map[r] = [];
@@ -476,58 +648,32 @@ function createGame() {
     }
   }
 
-  const ALLIANCE_NAMES = [
-    '华北','东北','华东沿海','华中','华南',
-    '西南','西北','港澳台','自治区','名都古邑',
-  ];
-
   const alliances = [];
   for (let i = 0; i < ALLIANCES; i++) {
     alliances.push({
-      id: i, name: ALLIANCE_NAMES[i], color: ALLIANCE_COLORS[i],
+      id: i,
+      name: DEFAULT_ALLIANCE_NAMES[i] || ('联盟' + (i + 1)),
+      color: COLOR_POOL[i % COLOR_POOL.length],
       eliminated: false,
-      countries: [],          // ← 补上这行
+      countries: [],
       killedByAlliance: {},
       attackedByAlliance: {},
     });
   }
-
-  const COUNTRY_NAMES = [
-    // 联盟1 - 华北 (省简称)
-    '京','津','冀','晋','鲁','豫','石','唐','保','邯',
-    // 联盟2 - 东北 (省简称+城市)
-    '辽','吉','黑','沈','哈','长','大','鞍','抚','齐',
-    // 联盟3 - 华东沿海 (省简称+城市)
-    '沪','苏','浙','闽','赣','宁','杭','合','福','厦',
-    // 联盟4 - 华中 (省简称+城市)
-    '鄂','湘','汉','武','沙','株','潭','衡','岳','宜',
-    // 联盟5 - 华南 (省简称+城市)
-    '粤','桂','琼','深','广','珠','汕','莞','佛','南',
-    // 联盟6 - 西南 (省简称+城市)
-    '川','渝','黔','滇','藏','蓉','筑','昆','遵','丽',
-    // 联盟7 - 西北 (省简称+城市)
-    '陕','甘','青','新','西','兰','银','乌','敦','喀',
-    // 联盟8 - 港澳台
-    '港','澳','台','北','高','嘉','竹','花','澎','金',
-    // 联盟9 - 自治区 (简称+城市)
-    '蒙','壮','回','拉','呼','延','锡','海','赤','通',
-    // 联盟10 - 名都古邑
-    '镐','汴','邺','洛','宛','彭','越','郢','临','平',
-  ];
 
   const countries = [];
   for (let i = 0; i < TOTAL_COUNTRIES; i++) {
     const aid = Math.floor(i / COUNTRIES_PER_ALLIANCE);
     countries.push({
       id: i, allianceId: aid,
-      name: COUNTRY_NAMES[i],
+      name: usedNames[i],
       cells: [], eliminated: false,
       killCount: 0, actionPoints: 0,
-      peakCells: 1, // max cells ever owned (influence base)
-      killedBy: null, // id of country that eliminated this one
-      originalAllianceId: aid, // 出生联盟，叛乱时作为血统依据
-      atkBuffTurns: 0, // turns remaining of attack ×2 buff
-      defBuffTurns: 0, // turns remaining of defense ×2 buff
+      peakCells: 1,
+      killedBy: null,
+      originalAllianceId: aid,
+      atkBuffTurns: 0,
+      defBuffTurns: 0,
     });
     alliances[aid].countries.push(i);
   }
@@ -538,6 +684,15 @@ function createGame() {
     for (let c = 0; c < GRID; c++)
       if (getZone(r, c) === 'outer') outerCells.push([r, c]);
   shuffleArray(outerCells);
+  if (outerCells.length < TOTAL_COUNTRIES) {
+    // 外圈不够,允许放到中圈边缘
+    const midCells = [];
+    for (let r = 0; r < GRID; r++)
+      for (let c = 0; c < GRID; c++)
+        if (getZone(r, c) === 'mid') midCells.push([r, c]);
+    shuffleArray(midCells);
+    for (const cell of midCells) outerCells.push(cell);
+  }
   for (let i = 0; i < TOTAL_COUNTRIES; i++) {
     const [r, c] = outerCells[i];
     map[r][c].owner = i;
@@ -601,7 +756,7 @@ function calcActionPoints(country) {
   const aliveTeammates = alliance.countries.filter(
     cid => !G.countries[cid].eliminated
   ).length;
-  const teamBonus = 10 - aliveTeammates;
+  const teamBonus = COUNTRIES_PER_ALLIANCE - aliveTeammates;
   const killBonus = country.killCount * 2;
   return Math.max(0, territoryAP + teamBonus + killBonus);
 }
@@ -1251,6 +1406,12 @@ function hexAlpha(hex, alpha) {
 function render() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+  // Zone boundary parameters (按 GRID 比例计算) —— 必须放在 for 循环外,
+  // 否则下方第 1469 行的 strokeRect 会找不到 _center/_coreR/_midR(ReferenceError)
+  const _coreR = Math.max(2, Math.round(GRID * 0.18));
+  const _midR  = Math.max(_coreR + 2, Math.round(GRID * 0.32));
+  const _center = (GRID - 1) / 2;
+
   for (let r = 0; r < GRID; r++) {
     for (let c = 0; c < GRID; c++) {
       const cell = G.map[r][c];
@@ -1269,7 +1430,11 @@ function render() {
       ctx.lineWidth = 0.5;
       ctx.strokeRect(x, y, CELL, CELL);
 
-      if ([4,16].includes(r) || [4,16].includes(c) || [8,12].includes(r) || [8,12].includes(c)) {
+      // Zone boundary lines (用 GRID 比例计算) —— 使用外层声明的 _coreR/_midR/_center
+      if (r === Math.round(_center - _midR) || r === Math.round(_center + _midR) ||
+          c === Math.round(_center - _midR) || c === Math.round(_center + _midR) ||
+          r === Math.round(_center - _coreR) || r === Math.round(_center + _coreR) ||
+          c === Math.round(_center - _coreR) || c === Math.round(_center + _coreR)) {
         ctx.strokeStyle = '#3a3a5a';
         ctx.lineWidth = 1;
         ctx.strokeRect(x, y, CELL, CELL);
@@ -1298,11 +1463,19 @@ function render() {
     }
   }
 
-  // Zone boundary lines
+  // Zone boundary outline rects —— 精确对齐到格子边界
+  // 偶数GRID时 center 有 .5, 范围是 2*R 格; 奇数GRID时 center 是整数, 范围是 2*R-1 格
   ctx.strokeStyle = '#555588';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(4*CELL, 4*CELL, 12*CELL, 12*CELL);
-  ctx.strokeRect(8*CELL, 8*CELL, 4*CELL, 4*CELL);
+  const _even = (GRID % 2 === 0);
+  const _midX = (_center - _midR + (_even ? 0.5 : 1)) * CELL;
+  const _midY = (_center - _midR + (_even ? 0.5 : 1)) * CELL;
+  const _midSize = (_even ? 2*_midR : 2*_midR - 1) * CELL;
+  ctx.strokeRect(_midX, _midY, _midSize, _midSize);
+  const _coreX = (_center - _coreR + (_even ? 0.5 : 1)) * CELL;
+  const _coreY = (_center - _coreR + (_even ? 0.5 : 1)) * CELL;
+  const _coreSize = (_even ? 2*_coreR : 2*_coreR - 1) * CELL;
+  ctx.strokeRect(_coreX, _coreY, _coreSize, _coreSize);
 
   // Highlight current actor
   if (G && G.phase === 'running' && G.currentActorIdx < G.turnOrder.length) {
@@ -1899,16 +2072,123 @@ function startAuto() {
 }
 
 // ============================================================
-//  BUTTONS
+//  SETUP MODAL — 开始游戏前的配置面板
 // ============================================================
-document.getElementById('btn-start').addEventListener('click', () => {
-  G = createGame();
+function parseNamesText(text) {
+  // 接受换行/逗号/空格/分号/全角逗号 分隔
+  if (!text) return [];
+  return text.split(/[\s,;，；]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function countOuterCells(grid) {
+  // 镜像 getZone 但只数 outer
+  const coreR = Math.max(2, Math.round(grid * 0.2));
+  const midR  = Math.max(coreR + 2, Math.round(grid * 0.4));
+  const center = (grid - 1) / 2;
+  let n = 0;
+  for (let r = 0; r < grid; r++) {
+    for (let c = 0; c < grid; c++) {
+      const d = Math.max(Math.abs(r - center), Math.abs(c - center));
+      if (d >= midR) n++;
+    }
+  }
+  return n;
+}
+
+function updateSetupSummary() {
+  const grid = parseInt(document.querySelector('input[name="grid"]:checked').value);
+  const alli = Math.max(2, Math.min(10, parseInt(document.getElementById('setup-alliances').value) || 0));
+  const perA = Math.max(1, Math.min(10, parseInt(document.getElementById('setup-per-alliance').value) || 0));
+  const total = alli * perA;
+  const outerN = countOuterCells(grid);
+  const names = parseNamesText(document.getElementById('setup-names').value);
+  const summary = document.getElementById('setup-summary');
+  const lines = [
+    `地图 ${grid}×${grid} · ${alli} 盟 × ${perA} 国/盟 = <b>${total} 国</b>`,
+    `三圈: 核心 ${Math.max(2, Math.round(grid*0.2))}半径 · 中圈 ${Math.max(Math.max(2,Math.round(grid*0.2))+2, Math.round(grid*0.4))}半径 · 外圈 ${outerN} 格`,
+    `单国队友加成 = ${perA} - 存活队友数 (solo 时 +${perA},全灭时 0)`,
+  ];
+  if (names.length) {
+    lines.push(`已填入 ${names.length} 个国名${names.length >= total ? '(将取前 '+total+' 个)' : '(不足部分将用 "国N" 补)'}`);
+  } else {
+    lines.push(`国名: 默认 100 省简称池(将取前 ${total} 个)`);
+  }
+  if (outerN < total) {
+    const midN = grid * grid - (2*Math.max(2,Math.round(grid*0.2))-1)*(2*Math.max(2,Math.round(grid*0.2))-1) - outerN;
+    lines.push(`⚠ 外圈(${outerN} 格)不够放 ${total} 国!将借中圈 ${Math.max(0, total-outerN)} 格,战局可能开局混乱`);
+    summary.classList.add('error');
+  } else {
+    summary.classList.remove('error');
+  }
+  summary.innerHTML = lines.join('<br>');
+  // 同步 radio 选中样式
+  document.querySelectorAll('#setup-grid label').forEach(lab => {
+    const inp = lab.querySelector('input');
+    lab.classList.toggle('selected', inp.checked);
+  });
+}
+
+function openSetupModal() {
+  document.getElementById('setup-grid').querySelector('input[value="20"]').checked = true;
+  document.getElementById('setup-alliances').value = ALLIANCES;
+  document.getElementById('setup-per-alliance').value = COUNTRIES_PER_ALLIANCE;
+  // 预填当前国名(从 G 拿不到就空)
+  const existing = (G && G.countries) ? G.countries.map(c => c.name).join('\n') : '';
+  document.getElementById('setup-names').value = existing;
+  document.getElementById('setup-overlay').style.display = 'flex';
+  updateSetupSummary();
+}
+
+function closeSetupModal() {
+  document.getElementById('setup-overlay').style.display = 'none';
+}
+
+function readSetupConfig() {
+  const grid = parseInt(document.querySelector('input[name="grid"]:checked').value);
+  const alli = Math.max(2, Math.min(10, parseInt(document.getElementById('setup-alliances').value) || 2));
+  const perA = Math.max(1, Math.min(10, parseInt(document.getElementById('setup-per-alliance').value) || 1));
+  const names = parseNamesText(document.getElementById('setup-names').value);
+  return { grid, alliances: alli, perAlliance: perA, countryNames: names };
+}
+
+document.querySelectorAll('input[name="grid"]').forEach(r => r.addEventListener('change', updateSetupSummary));
+document.getElementById('setup-alliances').addEventListener('input', updateSetupSummary);
+document.getElementById('setup-per-alliance').addEventListener('input', updateSetupSummary);
+document.getElementById('setup-names').addEventListener('input', updateSetupSummary);
+document.getElementById('btn-setup-cancel').addEventListener('click', closeSetupModal);
+document.getElementById('btn-setup-confirm').addEventListener('click', () => {
+  const cfg = readSetupConfig();
+  closeSetupModal();
+  // 先把画布缩放好,然后再 createGame
+  const c = document.getElementById('mapCanvas');
+  c.width = cfg.grid * Math.max(14, Math.round(520 / cfg.grid));
+  c.height = c.width;
+  // 复位自动运行
+  stopAuto();
+  godState.mode = null;
+  document.getElementById('btn-atk-buff').style.outline = '';
+  document.getElementById('btn-def-buff').style.outline = '';
+  document.getElementById('btn-meteor').style.outline = '';
+  document.getElementById('btn-betray').style.outline = '';
+  document.getElementById('btn-split').style.outline = '';
+  document.getElementById('btn-revolt').style.outline = '';
+  G = createGame(cfg);
+  selectedCountryId = null;
   G.phase = 'running';
   startTurn();
   updateAll();
   document.getElementById('btn-start').textContent = '↺ 重新开始';
   document.getElementById('btn-step').disabled = false;
   document.getElementById('btn-auto').disabled = false;
+  addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国`, 'info');
+});
+
+// ============================================================
+//  BUTTONS
+// ============================================================
+document.getElementById('btn-start').addEventListener('click', () => {
+  // 改为打开 setup 模态(而非直接创建)
+  openSetupModal();
 });
 
 document.getElementById('btn-step').addEventListener('click', () => {
@@ -1997,6 +2277,7 @@ document.getElementById('btn-revolt').addEventListener('click', () => {
 
 document.getElementById('btn-reset').addEventListener('click', () => {
   stopAuto();
+  document.getElementById('setup-overlay').style.display = 'none';  // 关闭 setup 模态(若开着)
   godState.mode = null;
   document.getElementById('btn-atk-buff').style.outline = '';
   document.getElementById('btn-def-buff').style.outline = '';
@@ -2010,6 +2291,9 @@ document.getElementById('btn-reset').addEventListener('click', () => {
   if (ciBody) ciBody.innerHTML = '<i style="color:#666;">点击地图上的国家查看详情</i>';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   (function drawBlank() {
+    const coreR = Math.max(2, Math.round(GRID * 0.18));
+    const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
+    const center = (GRID - 1) / 2;
     for (let r = 0; r < GRID; r++)
       for (let c = 0; c < GRID; c++) {
         const zone = getZone(r, c);
@@ -2019,9 +2303,17 @@ document.getElementById('btn-reset').addEventListener('click', () => {
         ctx.strokeStyle = '#1a1a2a'; ctx.lineWidth = 0.5;
         ctx.strokeRect(x, y, CELL, CELL);
       }
+    // Zone outline —— 对齐到格子边界
+    const even = (GRID % 2 === 0);
     ctx.strokeStyle = '#555588'; ctx.lineWidth = 1.5;
-    ctx.strokeRect(4*CELL, 4*CELL, 12*CELL, 12*CELL);
-    ctx.strokeRect(8*CELL, 8*CELL, 4*CELL, 4*CELL);
+    const midX = (center - midR + (even ? 0.5 : 1)) * CELL;
+    const midY = (center - midR + (even ? 0.5 : 1)) * CELL;
+    const midSize = (even ? 2*midR : 2*midR - 1) * CELL;
+    ctx.strokeRect(midX, midY, midSize, midSize);
+    const coreX = (center - coreR + (even ? 0.5 : 1)) * CELL;
+    const coreY = (center - coreR + (even ? 0.5 : 1)) * CELL;
+    const coreSize = (even ? 2*coreR : 2*coreR - 1) * CELL;
+    ctx.strokeRect(coreX, coreY, coreSize, coreSize);
   })();
   document.getElementById('turn-info').textContent = '等待开始...';
   document.getElementById('log-box').innerHTML = '';
@@ -2048,6 +2340,9 @@ document.getElementById('speed-slider').addEventListener('input', (e) => {
 //  INITIAL BLANK MAP
 // ============================================================
 (function drawBlank() {
+  const coreR = Math.max(2, Math.round(GRID * 0.18));
+  const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
+  const center = (GRID - 1) / 2;
   for (let r = 0; r < GRID; r++)
     for (let c = 0; c < GRID; c++) {
       const zone = getZone(r, c);
@@ -2057,9 +2352,17 @@ document.getElementById('speed-slider').addEventListener('input', (e) => {
       ctx.strokeStyle = '#1a1a2a'; ctx.lineWidth = 0.5;
       ctx.strokeRect(x, y, CELL, CELL);
     }
+  // Zone outline —— 对齐到格子边界
+  const even = (GRID % 2 === 0);
   ctx.strokeStyle = '#555588'; ctx.lineWidth = 1.5;
-  ctx.strokeRect(4*CELL, 4*CELL, 12*CELL, 12*CELL);
-  ctx.strokeRect(8*CELL, 8*CELL, 4*CELL, 4*CELL);
+  const midX = (center - midR + (even ? 0.5 : 1)) * CELL;
+  const midY = (center - midR + (even ? 0.5 : 1)) * CELL;
+  const midSize = (even ? 2*midR : 2*midR - 1) * CELL;
+  ctx.strokeRect(midX, midY, midSize, midSize);
+  const coreX = (center - coreR + (even ? 0.5 : 1)) * CELL;
+  const coreY = (center - coreR + (even ? 0.5 : 1)) * CELL;
+  const coreSize = (even ? 2*coreR : 2*coreR - 1) * CELL;
+  ctx.strokeRect(coreX, coreY, coreSize, coreSize);
 })();
 
 // ============================================================

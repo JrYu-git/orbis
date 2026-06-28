@@ -108,19 +108,25 @@
   #log-box::-webkit-scrollbar { width: 5px; }
   #log-box::-webkit-scrollbar-track { background: #0a0a1a; }
   #log-box::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
-  .log-entry { padding: 1px 0; border-bottom: 1px solid #1a1a2a; }
-  .log-attack { color: #ff7070; }
-  .log-kill   { color: #ff4444; font-weight: bold; }
-  .log-turn   { color: #ffd700; font-weight: bold; }
-  .log-info   { color: #88ccff; }
+  .log-entry { padding: 3px 6px 3px 8px; border-bottom: 1px solid #1a1a2a; border-left: 3px solid transparent; }
+  .log-attack { color: #ff7070; border-left-color: #ff4444; }
+  .log-kill   { color: #ff4444; font-weight: bold; border-left-color: #ff2222; background: #2a101520; }
+  .log-turn   { color: #ffd700; font-weight: bold; border-left-color: #ffd700; background: #2a2a1020; }
+  .log-info   { color: #88ccff; border-left-color: #4488ff; }
+  .log-newturn { color: #aaa; font-size: 0.85em; border-left-color: #555; background: #1a1a2a; }
   .alliance-list-row {
     display: flex; align-items: center; gap: 6px;
     padding: 3px 0; border-bottom: 1px solid #1a1a2a;
+    cursor: pointer;
   }
+  .alliance-list-row:hover { background: #1a1a3a; }
   .alliance-list-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
   .alliance-list-name { font-weight: bold; min-width: 60px; }
   .alliance-list-stats { color: #aaa; font-size: 0.9em; }
   .alliance-list-eliminated { opacity: 0.35; text-decoration: line-through; }
+  .al-bar-wrap { flex: 1; min-width: 40px; max-width: 120px; height: 8px; background: #1a1a2a; border-radius: 4px; overflow: hidden; }
+  .al-bar { height: 100%; border-radius: 4px; transition: width 0.3s; }
+  .al-pct { font-size: 0.85em; min-width: 32px; text-align: right; color: #ccc; }
   #pie-canvas { display: block; }
   .alliance-row {
     display: flex; align-items: center; gap: 6px;
@@ -933,6 +939,9 @@ function attackCell(attacker, tr, tc) {
   cell.defLeft -= damage;
   attacker.actionPoints -= apSpent;
 
+  // 视觉: 攻击命中特效
+  addAttackEffect(tr, tc, 'hit', defender ? '#ff8888' : '#ffffff');
+
   if (cell.defLeft <= 0) {
     // CAPTURED!
     cell.defLeft = 0;
@@ -946,6 +955,9 @@ function attackCell(attacker, tr, tc) {
     cell.defLeft = ZONE_DEF_OWNED[zone];
     attacker.cells.push([tr, tc]);
     if (attacker.cells.length > attacker.peakCells) attacker.peakCells = attacker.cells.length;
+
+    // 视觉: 占领特效
+    addAttackEffect(tr, tc, 'capture', G.alliances[attacker.allianceId].color);
 
     // Record capture for betrayal check (only when defender exists and is from different alliance)
     if (defender && defender.allianceId !== attacker.allianceId) {
@@ -1369,7 +1381,7 @@ function startTurn() {
       .reduce((s, cid) => s + G.countries[cid].actionPoints, 0);
     G.lastTurnTotalAP[a.id] = total;
   }
-  addLog(`=== 第 ${G.turn} 回合开始，行动序列 ${G.turnOrder.length} 国 ===`, 'turn');
+  addLog(`=== 第 ${G.turn} 回合开始，行动序列 ${G.turnOrder.length} 国 ===`, 'newturn');
 }
 
 function endTurn() {
@@ -1407,6 +1419,7 @@ function showWin(winner) {
     `经过 ${G.turn} 回合，征服了 ${owned}/${totalCells} 格领土。`;
   ws.style.display = 'flex';
   stopAuto();
+  stopRenderLoop();  // 游戏结束,停止动画循环
 }
 
 // ============================================================
@@ -1415,6 +1428,35 @@ function showWin(winner) {
 const canvas = document.getElementById('mapCanvas');
 const ctx = canvas.getContext('2d');
 
+// ============================================================
+//  BATTLE ANIMATION SYSTEM
+// ============================================================
+let attackEffects = [];   // { r, c, type:'hit'|'capture', color, frame, maxFrame }
+let renderLoopId = null;
+let renderLoopRunning = false;
+
+function startRenderLoop() {
+  if (renderLoopRunning) return;
+  renderLoopRunning = true;
+  function loop() {
+    render();
+    renderLoopId = requestAnimationFrame(loop);
+  }
+  renderLoopId = requestAnimationFrame(loop);
+}
+
+function stopRenderLoop() {
+  renderLoopRunning = false;
+  if (renderLoopId) { cancelAnimationFrame(renderLoopId); renderLoopId = null; }
+}
+
+function addAttackEffect(r, c, type, color) {
+  attackEffects.push({ r, c, type, color, frame: 0, maxFrame: type === 'capture' ? 18 : 10 });
+}
+
+// ============================================================
+//  COLOR UTILITIES
+// ============================================================
 function hexAlpha(hex, alpha) {
   const r = parseInt(hex.slice(1,3), 16);
   const g = parseInt(hex.slice(3,5), 16);
@@ -1422,7 +1464,11 @@ function hexAlpha(hex, alpha) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+// ============================================================
+//  RENDERING
+// ============================================================
 function render() {
+  if (!G) return;  // G=null 时(重置后)直接返回,不崩溃
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Zone boundary parameters (按 GRID 比例计算) —— 必须放在 for 循环外,
@@ -1518,6 +1564,41 @@ function render() {
     for (const [r, c] of sel.cells) {
       ctx.strokeRect(c*CELL+2, r*CELL+2, CELL-4, CELL-4);
     }
+  }
+
+  // === 绘制攻击动画 ===
+  for (let i = attackEffects.length - 1; i >= 0; i--) {
+    const fx = attackEffects[i];
+    const t = fx.frame / fx.maxFrame;  // 0→1 progress
+    const x = fx.c * CELL, y = fx.r * CELL;
+
+    if (fx.type === 'hit') {
+      // 命中: 白色闪烁圆环,从中心扩散后消失
+      const ringR = t * CELL * 0.6;
+      const alpha = 1 - t;
+      ctx.beginPath();
+      ctx.arc(x + CELL/2, y + CELL/2, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+      ctx.lineWidth = 2 * (1 - t);
+      ctx.stroke();
+    } else if (fx.type === 'capture') {
+      // 占领: 格子闪一下攻击方颜色,然后恢复正常(由普通render继续绘制)
+      const alpha = 1 - t;
+      ctx.fillStyle = hexAlpha(fx.color, alpha * 0.6);
+      ctx.fillRect(x, y, CELL, CELL);
+      // 星星爆发粒子
+      if (t < 0.6) {
+        const pAlpha = 1 - t / 0.6;
+        ctx.fillStyle = `rgba(255,255,200,${pAlpha})`;
+        ctx.font = `${10 + t * 8}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✦', x + CELL/2, y + CELL/2);
+      }
+    }
+
+    fx.frame++;
+    if (fx.frame >= fx.maxFrame) attackEffects.splice(i, 1);
   }
 }
 
@@ -1618,15 +1699,53 @@ function updateAllianceList() {
     html += `<div class="${cls}" style="background:${bgColor};" title="${c.name}(${alliance.name}) AP:${c.actionPoints} 领土:${c.cells.length}格">${c.name}</div>`;
   }
   gridEl.innerHTML = html;
+
+  // === 更新 #alliance-list（联盟排行榜条形图）===
+  const alEl = document.getElementById('alliance-list');
+  const aliveAlliancesForBar = G.alliances.filter(a => !a.eliminated);
+  const totalCellsForBar = aliveAlliancesForBar.reduce((s, a) =>
+    s + a.countries.reduce((ss, cid) => ss + G.countries[cid].cells.length, 0), 0) || 1;
+
+  // 按领土数降序
+  const sortedForBar = [...G.alliances].sort((a, b) => {
+    const aC = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    const bC = b.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    return bC - aC;
+  });
+
+  alEl.innerHTML = sortedForBar.map(a => {
+    const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    const aliveCount = a.countries.filter(cid => !G.countries[cid].eliminated).length;
+    const pct = Math.round(cells / totalCellsForBar * 100);
+    const barW = totalCellsForBar > 0 ? Math.max(2, pct) : 0;
+    const isEliminated = a.eliminated;
+    const totalAP = a.countries.reduce((s, cid) => s + G.countries[cid].actionPoints, 0);
+    // 前3名加 medal emoji
+    const rankIcon = sortedForBar.indexOf(a) === 0 ? '🥇' : sortedForBar.indexOf(a) === 1 ? '🥈' : sortedForBar.indexOf(a) === 2 ? '🥉' : '　';
+    return `<div class="alliance-list-row${isEliminated ? ' alliance-list-eliminated' : ''}"
+                 onmouseenter="if(G)render();"
+                 style="opacity:${isEliminated ? 0.35 : 1}">
+      <span style="font-size:0.9em;">${rankIcon}</span>
+      <div class="alliance-list-dot" style="background:${a.color};"></div>
+      <span class="alliance-list-name" style="color:${a.color};">${a.name}</span>
+      <div class="al-bar-wrap">
+        <div class="al-bar" style="width:${barW}%;background:${a.color};"></div>
+      </div>
+      <span class="al-pct">${pct}%</span>
+      <span class="alliance-list-stats">${aliveCount}国 ${cells}格 ⚔${totalAP}AP</span>
+    </div>`;
+  }).join('');
 }
 
 function updateLog() {
   if (!G) return;
   const box = document.getElementById('log-box');
-  const entries = G.log.slice(-120).reverse();
+  const entries = G.log.slice(-120);
   box.innerHTML = entries.map(e =>
     `<div class="log-entry log-${e.type}">${e.msg}</div>`
   ).join('');
+  // 自动滚动到最底部(最新日志)
+  box.scrollTop = box.scrollHeight;
 }
 
 // 渲染国家详情面板(右下角空置区域)
@@ -1743,7 +1862,7 @@ function renderCountryInfo() {
   body.innerHTML = html;
 }
 
-function updateAll() { render(); updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); renderCountryInfo(); }
+function updateAll() { updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); renderCountryInfo(); }
 
 // ============================================================
 //  GOD MODE
@@ -2196,6 +2315,8 @@ document.getElementById('btn-setup-confirm').addEventListener('click', () => {
   G.phase = 'running';
   startTurn();
   updateAll();
+  startRenderLoop();  // 启动战斗动画渲染循环
+  render();           // 立即绘制首帧
   document.getElementById('btn-start').textContent = '↺ 重新开始';
   document.getElementById('btn-step').disabled = false;
   document.getElementById('btn-auto').disabled = false;
@@ -2296,6 +2417,7 @@ document.getElementById('btn-revolt').addEventListener('click', () => {
 
 document.getElementById('btn-reset').addEventListener('click', () => {
   stopAuto();
+  stopRenderLoop();  // 停止动画循环,防止 G=null 后 render() 崩溃
   document.getElementById('setup-overlay').style.display = 'none';  // 关闭 setup 模态(若开着)
   godState.mode = null;
   document.getElementById('btn-atk-buff').style.outline = '';

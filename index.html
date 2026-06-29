@@ -646,7 +646,7 @@ function wouldDisconnect(GRID, voids, r, c) {
 }
 
 /**
- * 生成随机地图: 虚空格聚簇 + 地形随机散布
+ * 生成随机地图: 虚空格聚簇 + 地形种子BFS聚簇
  * @param {number} GRID - 地图大小
  * @param {number} voidDensity - 虚空格占比 (0~1)
  * @returns {string[][]} 2D 数组, 每格为 'core'|'mid'|'outer'|'void'
@@ -702,7 +702,7 @@ function generateRandomMap(GRID, voidDensity) {
   }
   const total = coreCount + midCount + outerCount;
 
-  // 收集所有陆地格, 打乱后按比例分配地形
+  // 收集所有陆地格
   const landCells = [];
   for (let r = 0; r < GRID; r++)
     for (let c = 0; c < GRID; c++)
@@ -713,16 +713,74 @@ function generateRandomMap(GRID, voidDensity) {
   const targetCore = Math.round(landTotal * coreCount / total);
   const targetMid  = Math.round(landTotal * midCount / total);
 
-  const grid = Array(GRID).fill(null).map(() => Array(GRID).fill('outer'));
-  for (let i = 0; i < landCells.length; i++) {
-    const [r, c] = landCells[i];
-    if (i < targetCore) grid[r][c] = 'core';
-    else if (i < targetCore + targetMid) grid[r][c] = 'mid';
-    else grid[r][c] = 'outer';
-  }
+  const grid = Array(GRID).fill(null).map(() => Array(GRID).fill(null));
+  // 先标记虚空格
   for (const key of voids) {
     const [r, c] = key.split(',').map(Number);
     grid[r][c] = 'void';
+  }
+
+  // === 聚簇地形分配: 种子 + 多源 BFS 扩张 ===
+  // 同种地形的种子同时向外扩散, 形成自然聚簇区域
+  const numCoreSeeds  = Math.max(2, Math.min(5, Math.round(targetCore / 6)));
+  const numMidSeeds   = Math.max(3, Math.min(7, Math.round(targetMid / 8)));
+  const numOuterSeeds = Math.max(4, Math.min(10, Math.round((landTotal - targetCore - targetMid) / 10)));
+
+  const assigned = new Set();
+  const counts = { core: 0, mid: 0, outer: 0 };
+  const dirs4 = [[-1,0],[0,1],[1,0],[0,-1]];
+
+  // 从 landCells 按顺序取种子点
+  let si = 0;
+  function plantSeeds(zone, n) {
+    const q = [];
+    for (let i = 0; i < n && si < landCells.length; i++) {
+      const [r, c] = landCells[si++];
+      grid[r][c] = zone;
+      assigned.add(r + ',' + c);
+      counts[zone]++;
+      q.push([r, c]);
+    }
+    return {
+      queue: q, head: 0, zone,
+      target: zone === 'outer' ? landTotal : (zone === 'core' ? targetCore : targetMid),
+    };
+  }
+
+  const seeds = [
+    plantSeeds('core', numCoreSeeds),
+    plantSeeds('mid', numMidSeeds),
+    plantSeeds('outer', numOuterSeeds),
+  ];
+
+  // 多源 BFS 轮转扩张: 每轮每个 zone 取队列头一个格, 扩张其邻居
+  // 轮转保证各 zone 以相近速率扩张, 形成自然边界
+  let active = true;
+  while (active) {
+    active = false;
+    for (const s of seeds) {
+      if (s.zone !== 'outer' && counts[s.zone] >= s.target) continue;
+      if (s.head >= s.queue.length) continue;
+
+      const [r, c] = s.queue[s.head++];
+      for (const [dr, dc] of dirs4) {
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nr >= GRID || nc < 0 || nc >= GRID) continue;
+        const key = nr + ',' + nc;
+        if (assigned.has(key) || grid[nr][nc] === 'void') continue;
+        grid[nr][nc] = s.zone;
+        assigned.add(key);
+        counts[s.zone]++;
+        s.queue.push([nr, nc]);
+        active = true;
+        if (s.zone !== 'outer' && counts[s.zone] >= s.target) break;
+      }
+    }
+  }
+
+  // BFS 扩张不到的死角 → outer
+  for (const [r, c] of landCells) {
+    if (!assigned.has(r + ',' + c)) grid[r][c] = 'outer';
   }
 
   return grid;

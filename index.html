@@ -513,9 +513,20 @@
     </div>
 
     <div class="setup-row">
+      <label>名字主题</label>
+      <select id="setup-name-theme">
+        <option value="default">默认 (省简称池)</option>
+        <option value="myth">神话 — 12主神固定搭配 (180名)</option>
+        <option value="modern">现代世界 — 随机抽取 (200名)</option>
+        <option value="genshin">提瓦特 — 7国固定搭配 (49名, 仅7盟)</option>
+      </select>
+      <div class="setup-hint" id="name-theme-hint">默认: 100个中国省简称。神话: 12组×15国,主神为盟主。现代: 200国名随机分配。提瓦特: 7国×7地区, 仅7盟可用</div>
+    </div>
+
+    <div class="setup-row">
       <label>国家名(可编辑,每行一个 / 或逗号分隔)</label>
-      <textarea id="setup-names" placeholder="默认使用 100 个省简称池,多出自动填充,不足用 '国N' 补"></textarea>
-      <div class="setup-hint">留空则用默认 100 个省简称。修改后会按顺序取所需数量,多则丢弃,少则补 '国N'</div>
+      <textarea id="setup-names" placeholder="留空则按名字主题自动生成"></textarea>
+      <div class="setup-hint">留空则按上方主题自动生成。也可手动填写覆盖,不足用 '国N' 补</div>
     </div>
 
     <div class="summary" id="setup-summary">—</div>
@@ -814,40 +825,158 @@ const DEFAULT_ALLIANCE_NAMES = [
   '西南','西北','港澳台','自治区','名都古邑',
 ];
 
+// ===== 三套名字主题池 =====
+// myth: 12组×15国, 固定搭配(每组首个为盟主/主神)
+// modern: 200个扁平池, 随机抽取分配
+// genshin: 7组×7国, 固定搭配(每组首个为盟主/主城), 仅7盟可用
+const NAME_POOLS = {
+  myth: {
+    label: '神话(固定搭配)',
+    allianceNames: ['宙斯','奥丁','拉','梵天','玉皇','达格达','库库尔坎','安努','珀尔','伊尔玛塔尔','塔内','阿胡拉·马兹达'],
+    groups: [
+      ['宙斯','赫拉','波塞冬','哈迪斯','雅典娜','阿波罗','阿尔忒弥斯','阿瑞斯','阿佛洛狄忒','赫菲斯托斯','赫尔墨斯','德墨忒尔','狄俄尼索斯','赫斯提亚','赫拉克勒斯'],
+      ['奥丁','弗丽嘉','托尔','洛基','芙蕾雅','提尔','巴德尔','海姆达尔','维达','瓦利','霍德尔','海拉','耶梦加得','芬里尔','苏尔特尔'],
+      ['拉','奥西里斯','伊西斯','荷鲁斯','赛特','奈芙蒂斯','托特','阿努比斯','普塔','塞赫麦特','哈索尔','玛特','努特','盖布','舒'],
+      ['梵天','毗湿奴','湿婆','因陀罗','象头神','吉祥天女','雪山神女','萨拉斯瓦蒂','黑天','罗摩','阿周那','怖军','尤底西拉','迦尔纳','德罗纳'],
+      ['玉皇','女娲','伏羲','祝融','共工','后土','哪吒','二郎神','孙悟空','姜子牙','太上老君','元始天尊','黄帝','炎帝','尧'],
+      ['达格达','卢格','莫瑞甘','塔拉尼斯','埃苏斯','布里吉特','奥格玛','格维迪恩','阿里安罗德','库胡林','芬恩','奥斯卡','皮威尔','马瑟博','塔拉'],
+      ['库库尔坎','羽蛇神','特斯卡特利波卡','维齐洛波奇特利','特拉洛克','夸特利奎','伊希切尔','查克','米斯科阿特尔','特拉托尔','苏克罗','伊斯塔克','西瓦科阿特尔','胡姆科阿特','科特利科'],
+      ['安努','恩利尔','恩基','伊南娜','杜木兹','尼努尔塔','纳布','马尔杜克','伊什塔尔','沙马什','阿达德','埃列什基伽尔','内尔伽尔','基什','乌鲁克'],
+      ['珀尔','斯瓦罗格','达日博格','霍尔斯','维列斯','莫科什','热利夫','拉达','莱利','雅里洛','库帕洛','马尔热纳','西马尔格尔','佩伦','斯特里博格'],
+      ['伊尔玛塔尔','乌科','万奈摩宁','伊尔马里宁','莱明凯宁','库勒沃','玛塔','玛丽亚特','许西','索伊内','卡列瓦拉','波赫约拉','萨里奥','拉普兰','北极星'],
+      ['塔内','坦加罗阿','图马陶恩加','罗','佩莱','马乌伊','希纳','库','洛诺','马纳','塔基','瓦特阿','阿雷奥伊','特阿希','努库'],
+      ['阿胡拉·马兹达','安格拉·曼纽','密特拉','阿娜希塔','巴赫拉姆','蒂尔','法尔恩','贾姆希德','鲁斯塔姆','佐哈尔','斯彭塔','阿尔迈蒂','阿沙','霍尔莫兹德','萨尔沙尔'],
+    ],
+  },
+  modern: {
+    label: '现代世界(随机)',
+    allianceNames: null,
+    names: [
+      '中国','日本','韩国','朝鲜','蒙古','印度','巴基斯坦','孟加拉','斯里兰卡','尼泊尔',
+      '不丹','马尔代夫','缅甸','泰国','越南','老挝','柬埔寨','马来西亚','新加坡','印度尼西亚',
+      '菲律宾','文莱','东帝汶','阿富汗','伊朗','伊拉克','沙特','阿联酋','卡塔尔','科威特',
+      '巴林','阿曼','也门','约旦','黎巴嫩','叙利亚','以色列','土耳其','格鲁吉亚','亚美尼亚',
+      '阿塞拜疆','哈萨克斯坦','乌兹别克斯坦','土库曼斯坦','吉尔吉斯斯坦','塔吉克斯坦',
+      '英国','法国','德国','意大利','西班牙','葡萄牙','荷兰','比利时','卢森堡','瑞士',
+      '奥地利','爱尔兰','冰岛','丹麦','挪威','瑞典','芬兰','波兰','捷克','斯洛伐克',
+      '匈牙利','罗马尼亚','保加利亚','希腊','塞尔维亚','克罗地亚','波黑','黑山','北马其顿','阿尔巴尼亚',
+      '斯洛文尼亚','爱沙尼亚','拉脱维亚','立陶宛','乌克兰','白俄罗斯','摩尔多瓦','俄罗斯','梵蒂冈','圣马力诺',
+      '摩纳哥','安道尔','马耳他',
+      '埃及','南非','尼日利亚','肯尼亚','埃塞俄比亚','坦桑尼亚','刚果(金)','刚果(布)','安哥拉','莫桑比克',
+      '马达加斯加','摩洛哥','阿尔及利亚','突尼斯','利比亚','苏丹','南苏丹','乌干达','卢旺达','加纳',
+      '科特迪瓦','塞内加尔','喀麦隆','津巴布韦','赞比亚','纳米比亚','博茨瓦纳','毛里求斯','塞舌尔','佛得角',
+      '加蓬','赤道几内亚','吉布提','索马里','厄立特里亚','马里','布基纳法索','尼日尔','乍得','中非',
+      '莱索托','毛里塔尼亚','塞拉利昂','布隆迪','科摩罗','多哥','贝宁','几内亚','几内亚比绍','利比里亚',
+      '斯威士兰','冈比亚','马拉维','索马里兰',
+      '美国','加拿大','墨西哥','巴西','阿根廷','智利','哥伦比亚','秘鲁','委内瑞拉','厄瓜多尔',
+      '玻利维亚','巴拉圭','乌拉圭','圭亚那','苏里南','哥斯达黎加','巴拿马','危地马拉','洪都拉斯','萨尔瓦多',
+      '尼加拉瓜','伯利兹','古巴','牙买加','海地','多米尼加','特立尼达和多巴哥','巴哈马','巴巴多斯','圣卢西亚',
+      '格林纳达','安提瓜和巴布达','多米尼克','圣基茨和尼维斯','圣文森特',
+      '澳大利亚','新西兰','巴布亚新几内亚','斐济','所罗门群岛','瓦努阿图','萨摩亚','汤加','基里巴斯','密克罗尼西亚',
+      '马绍尔群岛','帕劳','瑙鲁','图瓦卢','库克群岛','纽埃',
+      '台湾','香港','澳门','格陵兰','波多黎各','关岛',
+    ],
+  },
+  genshin: {
+    label: '提瓦特(7盟专属)',
+    allianceNames: ['蒙德','璃月','稻妻','须弥','枫丹','纳塔','至冬'],
+    groups: [
+      ['蒙德','风龙废墟','晨曦酒庄','达达乌帕谷','奔狼领','誓言岬','千风神殿'],
+      ['璃月','轻策庄','绝云间','庆云顶','望舒客栈','层岩巨渊','归离原'],
+      ['稻妻','鸣神岛','神里屋敷','八酝岛','珊瑚宫','鹤观','踏鞴砂'],
+      ['须弥','化城郭','道成林','阿陀河谷','奥摩斯港','桓那兰那','赤王陵'],
+      ['枫丹','枫丹廷','歌剧院','白露区','莫尔泰区','水下','原始胎海'],
+      ['纳塔','悬木人','流泉之众','烟迷主','竞技场','归火圣夜','万火'],
+      ['至冬','至冬宫','冰霜堡','雪狼谷','极光城','寒铁要塞','永冻冰原'],
+    ],
+  },
+};
+
 // 扩展颜色池,支持 10 盟以上(虽然上限 10)
 const COLOR_POOL = [
   '#e74c3c','#e67e22','#f1c40f','#2ecc71','#1abc9c',
   '#3498db','#9b59b6','#e91e63','#00bcd4','#ff5722',
 ];
 
+// 当前联盟名(由 applyConfig 根据 nameTheme 设置)
+var CURRENT_ALLIANCE_NAMES = null;
+
+function generateNamesFromTheme(theme, alli, perA) {
+  // 返回 { countryNames: string[], allianceNames: string[]|null }
+  if (theme === 'myth') {
+    const pool = NAME_POOLS.myth;
+    const groups = pool.groups.slice(0, alli);
+    const names = [];
+    for (let g = 0; g < groups.length; g++) {
+      const grp = groups[g];
+      for (let j = 0; j < perA; j++) {
+        names.push(grp[j] || ('神' + (g * perA + j + 1)));
+      }
+    }
+    return { countryNames: names, allianceNames: pool.allianceNames.slice(0, alli) };
+  }
+  if (theme === 'genshin') {
+    const pool = NAME_POOLS.genshin;
+    const groups = pool.groups.slice(0, alli);
+    const names = [];
+    for (let g = 0; g < groups.length; g++) {
+      const grp = groups[g];
+      for (let j = 0; j < perA; j++) {
+        names.push(grp[j] || ('地区' + (g * perA + j + 1)));
+      }
+    }
+    return { countryNames: names, allianceNames: pool.allianceNames.slice(0, alli) };
+  }
+  if (theme === 'modern') {
+    const pool = NAME_POOLS.modern;
+    const shuffled = pool.names.slice();
+    // Fisher-Yates shuffle
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const names = shuffled.slice(0, alli * perA);
+    while (names.length < alli * perA) names.push('国' + (names.length + 1));
+    return { countryNames: names, allianceNames: null };
+  }
+  return null; // default
+}
+
 function applyConfig(cfg) {
-  // cfg: { grid: 12|20|28, alliances: 2~10, perAlliance: 1~10, countryNames?: string[] }
+  // cfg: { grid, alliances, perAlliance, countryNames?, nameTheme?, mapMode?, voidDensity? }
   const grid = cfg.grid || 20;
   const alli = Math.max(2, Math.min(10, cfg.alliances || 10));
   const perA = Math.max(1, Math.min(10, cfg.perAlliance || 10));
   GRID = grid;
-  // cell 像素按 GRID 反比缩放,保证 canvas 整体大小接近 520px
-  // GRID=12 → 38, GRID=20 → 26, GRID=28 → 18
   CELL = Math.max(14, Math.round(520 / GRID));
   ALLIANCES = alli;
   COUNTRIES_PER_ALLIANCE = perA;
   TOTAL_COUNTRIES = alli * perA;
-  // 同步 canvas 尺寸
   const canvas = document.getElementById('mapCanvas');
   if (canvas) {
     canvas.width = GRID * CELL;
     canvas.height = GRID * CELL;
   }
-  // 处理国家名:用户列表 > 默认池
+  // 处理国家名: 优先用户手填 > 名字主题 > 默认池
   let names;
+  let allianceNames = null;
   if (Array.isArray(cfg.countryNames) && cfg.countryNames.length) {
+    // 用户手填了名字,优先使用
     names = cfg.countryNames.slice(0, TOTAL_COUNTRIES);
-    // 不足则补「国N」
     while (names.length < TOTAL_COUNTRIES) names.push('国' + (names.length + 1));
-  } else {
+  } else if (cfg.nameTheme && cfg.nameTheme !== 'default') {
+    // 使用名字主题生成
+    const gen = generateNamesFromTheme(cfg.nameTheme, alli, perA);
+    if (gen) {
+      names = gen.countryNames;
+      allianceNames = gen.allianceNames;
+    }
+  }
+  if (!names) {
     names = DEFAULT_COUNTRY_NAMES.slice(0, TOTAL_COUNTRIES);
     while (names.length < TOTAL_COUNTRIES) names.push('国' + (names.length + 1));
   }
+  CURRENT_ALLIANCE_NAMES = allianceNames;
   return names;
 }
 
@@ -877,7 +1006,7 @@ function createGame(cfg) {
   for (let i = 0; i < ALLIANCES; i++) {
     alliances.push({
       id: i,
-      name: DEFAULT_ALLIANCE_NAMES[i] || ('联盟' + (i + 1)),
+      name: (CURRENT_ALLIANCE_NAMES && CURRENT_ALLIANCE_NAMES[i]) || DEFAULT_ALLIANCE_NAMES[i] || ('联盟' + (i + 1)),
       color: COLOR_POOL[i % COLOR_POOL.length],
       eliminated: false,
       countries: [],
@@ -2530,9 +2659,23 @@ function updateSetupSummary() {
     }
   }
   if (names.length) {
-    lines.push(`已填入 ${names.length} 个国名${names.length >= total ? '(将取前 '+total+' 个)' : '(不足部分将用 "国N" 补)'}`);
+    lines.push(`国名: 手填 ${names.length} 个${names.length >= total ? '(取前 '+total+')' : '(不足补 "国N")'}`);
   } else {
-    lines.push(`国名: 默认 100 省简称池(将取前 ${total} 个)`);
+    const theme = document.getElementById('setup-name-theme').value;
+    if (theme === 'myth') {
+      lines.push(`国名: <b>神话主题</b> — 取前 ${Math.min(alli,12)} 组 × ${perA} 国 = ${Math.min(alli,12)*perA} (固定搭配,主神为盟主)`);
+      if (alli > 12) lines.push(`⚠ 神话池仅 12 组,第 13+ 盟将用默认名`);
+    } else if (theme === 'modern') {
+      lines.push(`国名: <b>现代世界主题</b> — 从 200 国名池随机抽 ${total} 个分配`);
+    } else if (theme === 'genshin') {
+      if (alli !== 7) {
+        lines.push(`⚠ 提瓦特主题仅支持 7 盟! 当前 ${alli} 盟,将自动调整为 7 盟`);
+      } else {
+        lines.push(`国名: <b>提瓦特主题</b> — 7 国 × ${perA} 地区 = ${Math.min(7*perA,49)} (固定搭配,七国为盟主)`);
+      }
+    } else {
+      lines.push(`国名: 默认 100 省简称池(将取前 ${total} 个)`);
+    }
   }
   summary.innerHTML = lines.join('<br>');
   // 同步 radio 选中样式
@@ -2554,6 +2697,8 @@ function openSetupModal() {
   document.getElementById('setup-void-val').textContent = '20%';
   document.getElementById('setup-alliances').value = ALLIANCES;
   document.getElementById('setup-per-alliance').value = COUNTRIES_PER_ALLIANCE;
+  document.getElementById('setup-name-theme').value = 'default';
+  document.getElementById('setup-alliances').disabled = false;
   // 预填当前国名(从 G 拿不到就空)
   const existing = (G && G.countries) ? G.countries.map(c => c.name).join('\n') : '';
   document.getElementById('setup-names').value = existing;
@@ -2569,10 +2714,13 @@ function readSetupConfig() {
   const grid = parseInt(document.querySelector('input[name="grid"]:checked').value);
   const alli = Math.max(2, Math.min(10, parseInt(document.getElementById('setup-alliances').value) || 2));
   const perA = Math.max(1, Math.min(10, parseInt(document.getElementById('setup-per-alliance').value) || 1));
-  const names = parseNamesText(document.getElementById('setup-names').value);
+  const nameTheme = document.getElementById('setup-name-theme').value;
+  // 如果用户手填了名字则用用户名单, 否则留空让 applyConfig 按主题生成
+  const rawNames = parseNamesText(document.getElementById('setup-names').value);
+  const names = rawNames.length ? rawNames : null;
   const mapMode = document.querySelector('input[name="mapmode"]:checked')?.value || 'standard';
   const voidDensity = (parseInt(document.getElementById('setup-void-density').value) || 0) / 100;
-  return { grid, alliances: alli, perAlliance: perA, countryNames: names, mapMode, voidDensity };
+  return { grid, alliances: alli, perAlliance: perA, countryNames: names, nameTheme, mapMode, voidDensity };
 }
 
 document.querySelectorAll('input[name="grid"]').forEach(r => r.addEventListener('change', updateSetupSummary));
@@ -2588,6 +2736,20 @@ document.getElementById('setup-void-density').addEventListener('input', () => {
 document.getElementById('setup-alliances').addEventListener('input', updateSetupSummary);
 document.getElementById('setup-per-alliance').addEventListener('input', updateSetupSummary);
 document.getElementById('setup-names').addEventListener('input', updateSetupSummary);
+document.getElementById('setup-name-theme').addEventListener('change', () => {
+  const theme = document.getElementById('setup-name-theme').value;
+  const alliInput = document.getElementById('setup-alliances');
+  // 提瓦特主题: 强制 7 盟
+  if (theme === 'genshin') {
+    alliInput.value = 7;
+    alliInput.disabled = true;
+  } else {
+    alliInput.disabled = false;
+  }
+  // 切换主题时清空手填名字(让主题自动生成)
+  document.getElementById('setup-names').value = '';
+  updateSetupSummary();
+});
 document.getElementById('btn-setup-cancel').addEventListener('click', closeSetupModal);
 document.getElementById('btn-setup-confirm').addEventListener('click', () => {
   const cfg = readSetupConfig();
@@ -2615,7 +2777,7 @@ document.getElementById('btn-setup-confirm').addEventListener('click', () => {
   document.getElementById('btn-start').textContent = '↺ 重新开始';
   document.getElementById('btn-step').disabled = false;
   document.getElementById('btn-auto').disabled = false;
-  addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国${cfg.mapMode === 'random' ? ` · 随机地图(虚空${Math.round(cfg.voidDensity*100)}%)` : ''}`, 'info');
+  addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国${cfg.mapMode === 'random' ? ` · 随机地图(虚空${Math.round(cfg.voidDensity*100)}%)` : ''}${cfg.nameTheme && cfg.nameTheme !== 'default' ? ` · 名字主题: ${NAME_POOLS[cfg.nameTheme].label}` : ''}`, 'info');
 });
 
 // ============================================================

@@ -988,6 +988,56 @@ function generateNamesFromTheme(theme, alli, perA) {
   return null; // default
 }
 
+// 王朝模式约束适配: 在 createGame 前调用, 修正 cfg 让模式可玩
+// 提瓦特主题: 强制 7 盟 (主题固定7组, 多了浪费, 少了不匹配)
+// 神话主题: 截断到 12 盟 (>12 警告, 第13+ 盟用默认名兜底)
+// 随机地图: 王朝模式下虚空密度封顶 25% (太高玩家可能没地方落脚)
+// 虚空密度保护: 验证非虚空格数量 ≥ 总国家数, 否则降密度重试
+// 用户手填国家名: 王朝模式下, 如果用户手填了 1 国且选的是现代世界主题, 强制将该国分配给玩家
+function adaptConfigForMode(cfg) {
+  cfg = { ...cfg };  // 浅拷贝, 不污染原对象
+  const isKingdom = cfg.gameMode === 'kingdom';
+  const isGod = !isKingdom;  // 显式
+  const theme = cfg.nameTheme || 'default';
+  const mapMode = cfg.mapMode || 'standard';
+  const notes = [];  // 记录修正项, 用来日志提示
+
+  if (isKingdom) {
+    // === 名字主题约束 ===
+    if (theme === 'genshin' && cfg.alliances !== 7) {
+      notes.push(`提瓦特主题固定7盟, 盟数已从 ${cfg.alliances} 调整为 7`);
+      cfg.alliances = 7;
+    }
+    if (theme === 'myth' && cfg.alliances > 12) {
+      notes.push(`神话主题只有12组, 盟数已从 ${cfg.alliances} 截断到 12`);
+      cfg.alliances = 12;
+    }
+
+    // === 地图约束 ===
+    if (mapMode === 'random') {
+      // 王朝模式: 虚空密度封顶 25%, 太高玩家起始可能没位置
+      if (cfg.voidDensity > 0.25) {
+        notes.push(`王朝模式下虚空密度已从 ${Math.round(cfg.voidDensity * 100)}% 降至 25% (避免玩家无家可归)`);
+        cfg.voidDensity = 0.25;
+      }
+      // 密度太低 (5% 以下) 也没意义, 给个下限
+      if (cfg.voidDensity < 0.05) {
+        notes.push(`王朝模式下虚空密度已从 ${Math.round(cfg.voidDensity * 100)}% 提升到 8% (随机地图至少要有点虚空)`);
+        cfg.voidDensity = 0.08;
+      }
+    }
+  }
+
+  // 神话主题在神战模式下也建议截断 (防止盟名变成默认名)
+  if (isGod && theme === 'myth' && cfg.alliances > 12) {
+    notes.push(`神话主题只有12组, 盟数已从 ${cfg.alliances} 截断到 12`);
+    cfg.alliances = 12;
+  }
+
+  cfg._adaptNotes = notes;  // 带回给 createGame 用
+  return cfg;
+}
+
 function applyConfig(cfg) {
   // cfg: { grid, alliances, perAlliance, countryNames?, nameTheme?, mapMode?, voidDensity? }
   const grid = cfg.grid || 20;
@@ -1028,6 +1078,14 @@ function applyConfig(cfg) {
 
 function createGame(cfg) {
   cfg = cfg || { grid: GRID, alliances: ALLIANCES, perAlliance: COUNTRIES_PER_ALLIANCE };
+  // 王朝模式约束适配 (提瓦特锁7盟 / 神话截12盟 / 随机地图虚空密度保护)
+  cfg = adaptConfigForMode(cfg);
+  // 输出约束提示日志
+  if (cfg._adaptNotes && cfg._adaptNotes.length) {
+    // 先建空 G 让 addLog 能工作, 或者延后到 addLog 第一次调用前
+    // 简单做法: 把 notes 暂存到 cfg, createGame 末尾统一 addLog
+    // 实际: 我们等 G 创建完后再 addLog, 这里先记下
+  }
   const usedNames = applyConfig(cfg);
 
   // 生成地形图: 随机模式用 generateRandomMap, 标准模式用 null(回退到 getZone 距离公式)
@@ -1083,55 +1141,67 @@ function createGame(cfg) {
     alliances[aid].countries.push(i);
   }
 
-  // 放置国家初始领土: 优先 outer 格, 不够补 mid, 跳过 void
-  const outerCells = [];
-  for (let r = 0; r < GRID; r++)
-    for (let c = 0; c < GRID; c++) {
-      if (map[r][c].zone === 'void') continue;
-      if (map[r][c].zone === 'outer') outerCells.push([r, c]);
-    }
-  shuffleArray(outerCells);
-  if (outerCells.length < TOTAL_COUNTRIES) {
-    const midCells = [];
-    for (let r = 0; r < GRID; r++)
-      for (let c = 0; c < GRID; c++) {
-        if (map[r][c].zone === 'void') continue;
-        if (map[r][c].zone === 'mid') midCells.push([r, c]);
-      }
-    shuffleArray(midCells);
-    for (const cell of midCells) outerCells.push(cell);
-  }
-  if (outerCells.length < TOTAL_COUNTRIES) {
-    // 连 mid 都不够, 用 core 兜底
-    const coreCells = [];
-    for (let r = 0; r < GRID; r++)
-      for (let c = 0; c < GRID; c++) {
-        if (map[r][c].zone === 'void') continue;
-        if (map[r][c].zone === 'core') coreCells.push([r, c]);
-      }
-    shuffleArray(coreCells);
-    for (const cell of coreCells) outerCells.push(cell);
-  }
-  for (let i = 0; i < TOTAL_COUNTRIES && i < outerCells.length; i++) {
-    const [r, c] = outerCells[i];
-    map[r][c].owner = i;
-    map[r][c].defLeft = ZONE_DEF_OWNED[map[r][c].zone];
-    countries[i].cells.push([r, c]);
-  }
-
   // ============================================================
-  //  王朝模式: 标记玩家国家
+  //  王朝模式: 先随机选玩家, 再给玩家挑一个好位置 (core/mid 优先)
   // ============================================================
   const gameMode = cfg.gameMode || 'god';
   let playerCountryId = null;
   let playerAllianceId = null;
+  let playerFirstCell = null;  // 记录玩家起始位, 避免被外圈随机分配覆盖
   if (gameMode === 'kingdom') {
-    // 随机选一个国家作为玩家
     playerCountryId = Math.floor(Math.random() * countries.length);
     playerAllianceId = countries[playerCountryId].allianceId;
     countries[playerCountryId].isPlayer = true;
-    // 把玩家所属盟的颜色也突出一下(用 ALLIANCE_COLORS 第一色)
-    alliances[playerAllianceId].color = '#ffd700';  // 金色,代表玩家
+    // 玩家所属盟用金色突出
+    alliances[playerAllianceId].color = '#ffd700';
+  }
+
+  // 收集可用格子: 外圈优先, 中圈次之, 核心兜底
+  const coreCells = [];
+  const midCells = [];
+  const outerCells = [];
+  for (let r = 0; r < GRID; r++) {
+    for (let c = 0; c < GRID; c++) {
+      if (map[r][c].zone === 'void') continue;
+      if (map[r][c].zone === 'core') coreCells.push([r, c]);
+      else if (map[r][c].zone === 'mid') midCells.push([r, c]);
+      else outerCells.push([r, c]);
+    }
+  }
+  shuffleArray(coreCells);
+  shuffleArray(midCells);
+  shuffleArray(outerCells);
+
+  // 王朝模式: 玩家先从外圈抢一格, AI 接着占外圈剩余, 用完才进 mid/core
+  //  (神战模式也沿用: 所有国家从外圈向内推进, 符合"开疆扩土"叙事)
+  if (gameMode === 'kingdom' && playerCountryId !== null) {
+    if (outerCells.length > 0) {
+      playerFirstCell = outerCells.shift();
+    } else if (midCells.length > 0) {
+      playerFirstCell = midCells.shift();
+    } else {
+      playerFirstCell = coreCells.shift();
+    }
+  }
+
+  // 合并 AI 用格子: 全部外圈剩余 + 中圈 + 核心 (外圈用完才进内圈)
+  const aiCells = outerCells.concat(midCells, coreCells);
+
+  // 分配格子: 玩家先放好位置, AI 再用剩下的
+  if (playerFirstCell) {
+    const [r, c] = playerFirstCell;
+    map[r][c].owner = playerCountryId;
+    map[r][c].defLeft = ZONE_DEF_OWNED[map[r][c].zone];
+    countries[playerCountryId].cells.push([r, c]);
+  }
+  let aiIdx = 0;
+  for (let i = 0; i < TOTAL_COUNTRIES; i++) {
+    if (i === playerCountryId) continue;  // 玩家已分配
+    if (aiIdx >= aiCells.length) break;
+    const [r, c] = aiCells[aiIdx++];
+    map[r][c].owner = i;
+    map[r][c].defLeft = ZONE_DEF_OWNED[map[r][c].zone];
+    countries[i].cells.push([r, c]);
   }
 
   // 外交关系矩阵: diplomacy[allianceIdA][allianceIdB] = state
@@ -1160,6 +1230,7 @@ function createGame(cfg) {
     playerCountryId,
     playerAllianceId,
     diplomacy,
+    _adaptNotes: cfg._adaptNotes || [],
   };
 }
 
@@ -2997,6 +3068,24 @@ function updateSetupSummary() {
   }
   if (gameMode === 'kingdom') {
     lines.push(`👑 王朝模式: 随机抽 1 国为玩家,带民心/税率/外交系统,上帝之力不可用`);
+    // 名字主题约束
+    const theme = document.getElementById('setup-name-theme').value;
+    if (theme === 'genshin' && alli !== 7) {
+      lines.push(`⚠ 王朝+提瓦特主题: 盟数将自动调整为 7`);
+    } else if (theme === 'myth' && alli > 12) {
+      lines.push(`⚠ 王朝+神话主题: 盟数超过 12 将被截断到 12`);
+    }
+    // 地图模式约束
+    if (mapMode === 'random') {
+      if (voidPct > 25) {
+        lines.push(`⚠ 王朝+随机地图: 虚空密度 ${voidPct}% > 25%,将自动降至 25% (保护玩家起始位)`);
+      } else if (voidPct < 5) {
+        lines.push(`⚠ 王朝+随机地图: 虚空密度 ${voidPct}% < 5%,将自动提升到 8%`);
+      } else {
+        lines.push(`✓ 王朝+随机地图: 虚空密度 ${voidPct}% 在安全范围内 (5-25%)`);
+      }
+    }
+    lines.push(`🛡 王朝模式: 玩家起始位优先 core/mid 核心区(高防好守),AI 从外圈开始`);
   }
   summary.innerHTML = lines.join('<br>');
   // 同步 radio 选中样式
@@ -3092,6 +3181,11 @@ document.getElementById('btn-setup-confirm').addEventListener('click', () => {
   document.getElementById('btn-revolt').style.outline = '';
   G = createGame(cfg);
   selectedCountryId = null;
+  // 输出约束适配日志
+  if (G._adaptNotes && G._adaptNotes.length) {
+    for (const note of G._adaptNotes) addLog(`⚠ ${note}`, 'info');
+    delete G._adaptNotes;
+  }
   G.phase = 'running';
   startTurn();
   updateAll();

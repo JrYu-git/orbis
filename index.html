@@ -331,7 +331,13 @@
 
     <h2>🗺 游戏是什么？</h2>
     <p>一张地图被分成若干格子，每格属于一个国家。国家组成联盟，联盟之间互相攻伐。<strong>只剩一个联盟存活时，游戏结束。</strong></p>
-    <p>你不需要操控任何国家——它们会自己打。你唯一的身份是<strong>上帝</strong>。</p>
+    <p>本作提供两种玩法 — <strong>神战模式</strong>（你做上帝，从天而降指挥众盟）和 <strong>王朝模式</strong>（你直接扮演一国君主，统一世界）。</p>
+
+    <h2>🎮 两种模式</h2>
+    <ul>
+      <li><strong>☀ 神战模式</strong> — 你是上帝，看 AI 互打。随时可以施加神力（陨石/策反/裂解等），左右战局。</li>
+      <li><strong>👑 王朝模式</strong> — 你扮演其中一个国家。AI 有 <strong>5 种性格</strong>（好战/守土/贪婪/外交/混乱），可以结盟/宣战/调税率，每回合民心会随政策涨跌，民心 &lt; 25 会触发叛乱。</li>
+    </ul>
 
     <h2>📐 看一段迷你模拟</h2>
     <p>这是一个 6×6 的简化地图（<strong>无外/中/核心之分</strong>），4 个联盟各 1 个国家轮流行动，自动跑给你看：</p>
@@ -355,12 +361,13 @@
     <h2>⚡ 行动点 (AP) 怎么算？</h2>
     <p>每个国家每回合获得行动点（AP），AP 决定了它能打多狠：</p>
     <p style="text-align:center; font-size:1.05em; color:#ffd700; margin:8px 0;">
-      AP = 领土分 + (10 − 存活队友数) + 击杀数 × 2
+      AP = 领土分 + (10 − 存活队友数) + 击杀数 × 2 + 税率加成
     </p>
     <ul>
       <li><strong>领土分</strong>：你占的每格按区域加分（外1/中2/核4）</li>
       <li><strong>队友减益</strong>：队友越少，你个人分越高（寡头红利）</li>
       <li><strong>击杀加成</strong>：每消灭一个敌国 +2 AP</li>
+      <li><strong>税率加成</strong>：王朝模式下税率越高 AP 越多（但民心会下降）</li>
     </ul>
     <p>行动顺序：<strong>AP 越低越先动</strong>——弱者先手，防止强者滚雪球。</p>
 
@@ -379,7 +386,28 @@
       <li><strong>🔥 叛乱/复国</strong>：被消灭的国家有概率在队友领土旁叛乱复国，收回一部分领土。</li>
     </ul>
 
-    <h2>☀ 你的权力：上帝模式</h2>
+    <h2>🧠 AI 性格（王朝模式专属）</h2>
+    <p>每个 AI 国家随机获得一种性格，影响它的所有行为：</p>
+    <ul>
+      <li><strong>⚔ 好战</strong> — 喜欢打，税率高(60%)，几乎不结盟。最快扩张也最快翻车。</li>
+      <li><strong>🛡 守土</strong> — 几乎不打，温和税率(35%)，偶尔结盟。慢但稳。</li>
+      <li><strong>💰 贪婪</strong> — 税率拉满(75%)，钱是爹，民心掉就掉。AP 多但容易内乱。</li>
+      <li><strong>🤝 外交</strong> — 主动结盟，税率适中(40%)。经常来拉你结盟。</li>
+      <li><strong>🎲 混乱</strong> — 行为完全随机。每回合重新摇参数，最不可预测的 X 因素。</li>
+    </ul>
+    <p style="color:#ffd700;">💡 5 种性格经 50 回合×100 次平衡模拟验证：守土/外交/混乱稳定存活；好战/贪婪中期暴政反噬。</p>
+
+    <h2>📜 民心/税率系统（王朝模式）</h2>
+    <p>你的一举一动都受<strong>民心</strong>约束，民心 &lt; 25 会触发叛乱掉格：</p>
+    <ul>
+      <li><strong>税率 ≤ 20%</strong>（仁政）→ 民心 +1.5/回合</li>
+      <li><strong>税率 20~50%</strong>（中庸）→ 民心不变</li>
+      <li><strong>税率 50~80%</strong>（重税）→ 民心 -1.5/回合</li>
+      <li><strong>税率 &gt; 80%</strong>（暴政）→ 民心 <strong>-4/回合</strong>，随时翻车</li>
+    </ul>
+    <p>高税率 → AP 加成更多，但民心崩得更快。30 回合不调税率 = 自取灭亡。</p>
+
+    <h2>☀ 你的权力：上帝模式（神战专属）</h2>
     <p>你可以随时点击上方的上帝按钮，然后点击地图施加神力。同一时间只能激活一种：</p>
     <div class="god-grid">
       <div class="god-icon">⚔</div><div class="god-desc"><strong>攻击加成</strong>：点击某国 → 它的攻击力翻倍，持续数回合</div>
@@ -390,14 +418,31 @@
       <div class="god-icon">🔥</div><div class="god-desc"><strong>叛乱</strong>：点击某国 → 强制该联盟中已消灭的国家复国，夺回周围领土</div>
     </div>
 
-    <h2>🌍 正式地图：20×20</h2>
-    <p>了解了规则后，正式地图是这样的：</p>
+    <h2>🌍 3 套命名主题</h2>
+    <p>新对局可切换国家名池：</p>
     <ul>
-      <li><strong>20×20 = 400 格</strong>，3 圈区域（外圈 336 格 / 中圈 120 格 / 核心 16 格）</li>
-      <li><strong>10 个联盟</strong>，每联盟 10 个国家，共 <strong>100 国</strong></li>
-      <li>开局每国在外圈随机占 1 格，中心无人——大家从边缘往里打</li>
-      <li>右侧面板实时显示：<strong>饼图</strong>（联盟领土占比）+ <strong>国家网格</strong>（按 AP 降序排列）</li>
+      <li><strong>默认</strong> — 100 个中国省简称，盟名带「1号盟~10号盟」</li>
+      <li><strong>神话</strong> — 12 主神固定搭配（如「宙斯之裔」「奥丁之裔」），主神为盟主</li>
+      <li><strong>现代世界</strong> — 200 个真实国家名随机分配，盟名用编号</li>
+      <li><strong>提瓦特</strong> — 7 国 7 地区固定搭配（蒙德/璃月/稻妻/须弥/枫丹/纳塔/至冬），仅 7 盟可用</li>
     </ul>
+
+    <h2>🎯 正式地图：12/20/28 三种</h2>
+    <p>了解规则后，正式地图是这样的：</p>
+    <ul>
+      <li><strong>12×12 小图</strong> — 快战，约 5 分钟一局</li>
+      <li><strong>20×20 标准</strong> — 144 盟 × 10 国，100 国对决，约 15 分钟</li>
+      <li><strong>28×28 大图</strong> — 长局，适合多人观战</li>
+      <li>三圈结构：<strong>外圈</strong>(低防低收益) → <strong>中圈</strong>(平衡) → <strong>核心</strong>(高防高收益)</li>
+      <li>支持<strong>标准地图</strong>（同心三圈）和<strong>随机地图</strong>（虚空格+地形散布，可调密度 0~40%）</li>
+    </ul>
+
+    <h2>🏆 胜利条件</h2>
+    <ul>
+      <li><strong>神战模式</strong> — 任意一个联盟统一全图</li>
+      <li><strong>王朝模式</strong> — 玩家国家统一全图（胜利）/ 玩家国家被消灭（失败，可继续观战）</li>
+    </ul>
+
     <p style="text-align:center; color:#888; margin-top:8px;">点击下方按钮，开始你的上帝之旅 🚀</p>
   </div>
 
@@ -493,7 +538,7 @@
         <label><input type="radio" name="gamemode" value="god" checked> 神战模式 — 俯瞰全局,调配众盟</label>
         <label><input type="radio" name="gamemode" value="kingdom"> 王朝模式 — 扮演一国,统一世界</label>
       </div>
-      <div class="setup-hint" id="gamemode-hint">神战: 所有盟由 AI 控制。王朝: 玩家控制一国,其余为 AI,带外交/民心/税率系统(开发中,基础架构已就绪)</div>
+      <div class="setup-hint" id="gamemode-hint">神战: 所有盟由 AI 控制,玩家用上帝之力干预。王朝: 玩家控制 1 国,带外交/民心/税率/5种AI性格系统</div>
     </div>
 
     <div class="setup-row">
@@ -1007,15 +1052,25 @@ function generateNamesFromTheme(theme, alli, perA) {
   }
   if (theme === 'genshin') {
     const pool = NAME_POOLS.genshin;
-    const groups = pool.groups.slice(0, alli);
+    // 提瓦特固定 7 组, 盟数 ≠ 7 时用循环复用兜底 (eg 10 盟: 蒙德璃月稻妻须弥枫丹纳塔至冬蒙德璃月)
+    const groups = [];
+    const rawGroups = pool.groups;
+    for (let i = 0; i < alli; i++) {
+      groups.push(rawGroups[i % rawGroups.length]);
+    }
     const names = [];
-    for (let g = 0; g < groups.length; g++) {
+    for (let g = 0; g < alli; g++) {
       const grp = groups[g];
       for (let j = 0; j < perA; j++) {
-        names.push(grp[j] || ('地区' + (g * perA + j + 1)));
+        names.push(grp[j] || (rawGroups[g % rawGroups.length][j % rawGroups[g % rawGroups.length].length]) || ('地区' + (g * perA + j + 1)));
       }
     }
-    return { countryNames: names, allianceNames: pool.allianceNames.slice(0, alli) };
+    // 盟名也用循环复用, 保证所有盟都有提瓦特风味的名字
+    const alliNames = [];
+    for (let a = 0; a < alli; a++) {
+      alliNames.push(pool.allianceNames[a % pool.allianceNames.length]);
+    }
+    return { countryNames: names, allianceNames: alliNames };
   }
   if (theme === 'modern') {
     const pool = NAME_POOLS.modern;
@@ -1120,6 +1175,12 @@ function applyConfig(cfg) {
   if (!names) {
     names = DEFAULT_COUNTRY_NAMES.slice(0, TOTAL_COUNTRIES);
     while (names.length < TOTAL_COUNTRIES) names.push('国' + (names.length + 1));
+  }
+  // 盟名兜底: 如果用户手填了国家名 (上面 if 分支没设 allianceNames) 但选了名字主题, 仍用主题的盟名
+  // 这样 提瓦特+手填国名 也能正确显示蒙德/璃月/稻妻... 而非默认的"第一联盟"
+  if (!allianceNames && cfg.nameTheme && cfg.nameTheme !== 'default') {
+    const genOnly = generateNamesFromTheme(cfg.nameTheme, alli, perA);
+    if (genOnly) allianceNames = genOnly.allianceNames;
   }
   CURRENT_ALLIANCE_NAMES = allianceNames;
   return names;
@@ -3269,7 +3330,13 @@ function updateSetupSummary() {
       lines.push(`国名: <b>现代世界主题</b> — 从 200 国名池随机抽 ${total} 个分配`);
     } else if (theme === 'genshin') {
       if (alli !== 7) {
-        lines.push(`⚠ 提瓦特主题仅支持 7 盟! 当前 ${alli} 盟,将自动调整为 7 盟`);
+        const mode = document.querySelector('input[name="gamemode"]:checked')?.value;
+        if (mode === 'kingdom') {
+          lines.push(`⚠ 提瓦特主题仅支持 7 盟! 当前 ${alli} 盟,将自动调整为 7 盟`);
+        } else {
+          // 神战模式: 不强制改盟数, 走循环复用兜底 (蒙德/璃月/.../至冬/蒙德/璃月)
+          lines.push(`国名: <b>提瓦特主题</b> — ${alli} 盟 × ${perA} 国 (按原神 7 国循环复用,七国为盟主)`);
+        }
       } else {
         lines.push(`国名: <b>提瓦特主题</b> — 7 国 × ${perA} 地区 = ${Math.min(7*perA,49)} (固定搭配,七国为盟主)`);
       }

@@ -478,7 +478,8 @@
 <div id="win-screen">
   <h2 id="win-title">🏆 胜利！</h2>
   <p id="win-desc"></p>
-  <button onclick="document.getElementById('win-screen').style.display='none'">关闭</button>
+  <button onclick="continueSpectate()">继续观战</button>
+  <button onclick="restartGame()" style="margin-left:8px;background:#ffd700;color:#000;">↺ 重新开始</button>
 </div>
 
 <!-- ===== 设置模态(开始游戏前) ===== -->
@@ -611,15 +612,63 @@ const EXTRA_COLORS = [
 //  王朝模式 (Kingdom Mode) 常量
 // ============================================================
 // MVP 阶段只搭骨架, 详细数值后续迭代调
-const KINGDOM_PERSONALITIES = ['aggressive', 'defensive', 'greedy', 'diplomatic', 'chaotic'];
 // 5 种 AI 性格: 好战/守土/贪婪/外交/混乱
+// 每个性格 = 5 个行为参数, AI 决策时读取
+const KINGDOM_PERSONALITIES = {
+  aggressive: {  // 好战: 喜欢打, 税率高, 不结盟
+    name: '⚔ 好战',
+    attackBias: 0.9,    // 进攻倾向 0~1
+    allyBias: 0.1,      // 主动结盟倾向 0~1
+    taxPref: 60,        // 默认税率 0~100
+    growthBias: 0.7,    // 暴兵倾向 (细胞数 vs 攻占比)
+    moraleFloor: 20,    // 能忍受的最低民心 (越低越不在意民众)
+  },
+  defensive: {  // 守土: 几乎不打, 修墙为主, 中等税率
+    name: '🛡 守土',
+    attackBias: 0.15,
+    allyBias: 0.5,
+    taxPref: 35,
+    growthBias: 0.3,
+    moraleFloor: 50,
+  },
+  greedy: {  // 贪婪: 钱是爹, 税率拉满, 民心掉就掉
+    name: '💰 贪婪',
+    attackBias: 0.4,
+    allyBias: 0.2,
+    taxPref: 75,
+    growthBias: 0.5,
+    moraleFloor: 15,  // 不在乎民心
+  },
+  diplomatic: {  // 外交: 喜欢结盟, 税率温和, 偶尔打落单
+    name: '🤝 外交',
+    attackBias: 0.25,
+    allyBias: 0.9,
+    taxPref: 40,
+    growthBias: 0.4,
+    moraleFloor: 60,
+  },
+  chaotic: {  // 混乱: 一切随机
+    name: '🎲 混乱',
+    attackBias: -1,    // 标记为 -1 表示每回合重新随机
+    allyBias: -1,
+    taxPref: -1,
+    growthBias: -1,
+    moraleFloor: -1,
+  },
+};
+const KINGDOM_PERSONALITY_KEYS = Object.keys(KINGDOM_PERSONALITIES);
 const KINGDOM_INITIAL_MORALE = 70;  // 初始民心 0~100
 const KINGDOM_INITIAL_TAX = 30;     // 初始税率 0~100
-const KINGDOM_MORALE_LOSS_PER_BATTLE = 2; // 每次战斗掉多少民心
-const KINGDOM_MORALE_GAIN_PER_PEACE = 1;  // 每和平回合恢复多少
+
+// 民心/税率关系: 0~20 仁政(+), 20~50 中庸, 50~80 重税, 80+ 暴政(-)
+function calcTaxMoraleDelta(taxRate) {
+  if (taxRate <= 20) return +1.5;       // 仁政: 民心回升
+  if (taxRate <= 50) return 0;          // 中庸: 无变化
+  if (taxRate <= 80) return -1.5;       // 重税: 缓慢下降
+  return -4;                            // 暴政: 快速下降
+}
 const KINGDOM_REBELLION_THRESHOLD = 25;    // 民心低于此值可能叛变
 const KINGDOM_TAX_REVENUE_SCALE = 0.5;    // 税率到 AP 的换算系数
-const KINGDOM_TAX_MORALE_SCALE = -0.3;    // 税率对民心的影响(负相关)
 // 外交状态
 const DIPLOMACY_NEUTRAL = 0;
 const DIPLOMACY_ALLY = 1;
@@ -1133,7 +1182,7 @@ function createGame(cfg) {
       atkBuffTurns: 0,
       defBuffTurns: 0,
       // 王朝模式字段(神战模式不使用但保留默认值,避免 undefined)
-      personality: KINGDOM_PERSONALITIES[Math.floor(Math.random() * KINGDOM_PERSONALITIES.length)],
+      personality: KINGDOM_PERSONALITY_KEYS[Math.floor(Math.random() * KINGDOM_PERSONALITY_KEYS.length)],
       morale: KINGDOM_INITIAL_MORALE,
       taxRate: KINGDOM_INITIAL_TAX,
       isPlayer: false,  // 由 gameMode 决定哪个国家是玩家
@@ -1368,6 +1417,8 @@ function getAttackTargets(country) {
       if (cell.zone === 'void') continue;  // 虚空格不可攻击
       if (cell.owner === country.id) continue;
       if (cell.owner !== null && G.countries[cell.owner].allianceId === country.allianceId) continue;
+      // 王朝模式: 候选时排除同盟 (即便同盟也可放在一边不互打)
+      if (G.gameMode === 'kingdom' && cell.owner !== null && isAlly(country, G.countries[cell.owner])) continue;
       const key = `${nr},${nc}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1409,23 +1460,56 @@ function getAttackTargets(country) {
   return scored;
 }
 
-function pickTargetWithRandomness(targets, myAP) {
+function pickTargetWithRandomness(targets, myAP, country) {
   // Pick from top N candidates with weighted random
   // Top candidate gets highest weight, with RANDOM_WEIGHT chance of picking a random affordable target
   const affordable = targets.filter(t => t.defLeft <= myAP);
   if (affordable.length === 0) return targets[0] || null;
 
-  // 25% chance to pick a random affordable target (exploration)
-  if (Math.random() < RANDOM_WEIGHT) {
+  // 性格影响攻击倾向: defensive 性格 -> 随机性↑ (几乎不打, 多吃随机目标)
+  //                   aggressive -> 随机性↓ (只挑最优)
+  //                   chaotic -> 100% 随机
+  let randomWeight = RANDOM_WEIGHT;
+  if (country && G.gameMode === 'kingdom' && country.personality) {
+    const p = getAIPersonalityParams(country);
+    if (p) {
+      // attackBias 0~1, 越低越爱随机
+      randomWeight = 1 - p.attackBias;
+    }
+  }
+
+  // 性格影响目标选择: chaotic 全随机; defensive 也偏随机 (打到哪算哪)
+  if (Math.random() < randomWeight) {
     return affordable[Math.floor(Math.random() * affordable.length)];
   }
-  // 75% chance to pick the best scored target
+  // 默认: 挑最优 (大性格为 aggressive/greedy 时)
   return affordable[0];
 }
 
 // ============================================================
 //  ATTACK
 // ============================================================
+// ============================================================
+//  外交工具: 判断两个国家/盟之间的关系
+//  - 同盟=不互攻; 敌对=互攻; 中立=可攻可不攻
+//  - 跨模式安全: 神战模式无 diplomacy 矩阵, 走默认同盟判定
+// ============================================================
+function isAlly(countryA, countryB) {
+  if (!countryA || !countryB) return false;
+  if (countryA.id === countryB.id) return true;  // 自己
+  if (countryA.allianceId === countryB.allianceId) return true;  // 同盟
+  if (!G.diplomacy) return false;  // 神战模式未启用外交
+  const st = G.diplomacy[countryA.allianceId]?.[countryB.allianceId];
+  return st === DIPLOMACY_ALLY || st === undefined;  // 未设=默认中立可攻
+}
+
+function isEnemy(countryA, countryB) {
+  if (!countryA || !countryB) return false;
+  if (!G.diplomacy) return countryA.allianceId !== countryB.allianceId;
+  const st = G.diplomacy[countryA.allianceId]?.[countryB.allianceId];
+  return st === DIPLOMACY_ENEMY;
+}
+
 function attackCell(attacker, tr, tc) {
   const ap = attacker.actionPoints;
   if (ap <= 0) return;
@@ -1434,6 +1518,14 @@ function attackCell(attacker, tr, tc) {
   if (cell.zone === 'void') return;  // 虚空格不可攻击
   const defenderId = cell.owner;
   const defender = defenderId !== null ? G.countries[defenderId] : null;
+
+  // 王朝模式: 硬拦截同盟 (包括中立盟下国, 避免结盟后仍被偷袭)
+  if (G.gameMode === 'kingdom' && defender && isAlly(attacker, defender)) {
+    if (attacker.id === G.playerCountryId) {
+      addLog(`🛡 同盟 ${defender.name} 拒绝交战`, 'info');
+    }
+    return;
+  }
   const defAid = defender ? defender.allianceId : null;
 
   // Defense buff: effective defLeft doubled (only when defender has buff)
@@ -1530,7 +1622,7 @@ function doCountryTurn(countryId) {
     const targets = getAttackTargets(country);
     if (targets.length === 0) break;
 
-    const target = pickTargetWithRandomness(targets, country.actionPoints);
+    const target = pickTargetWithRandomness(targets, country.actionPoints, country);
     if (!target) break;
 
     // Use real-time defLeft (not cached snapshot) for accurate canCapture check
@@ -1918,17 +2010,20 @@ function endTurn() {
   // === Betrayal check ===
   checkBetrayals();
 
-  // === 王朝模式: 胜负条件检测 ===
+  // === 王朝模式: 胜负条件检测 (仅当只剩玩家/仅1盟 时结束, 其他情况允许观战) ===
   if (G.gameMode === 'kingdom') {
-    // 玩家国家被消灭 = 失败
-    const player = G.countries[G.playerCountryId];
-    if (player && player.eliminated && player.cells.length === 0) {
-      G.phase = 'finished';
-      addLog(`☠ 王朝覆灭! 你的国家已被消灭,游戏结束`, 'turn');
-      showKingdomLose();
-      return true;
+    // 玩家国家被消灭 = 失败 (允许观战, 不强制 phase=finished)
+    //  关键: 用一个 once-only 标志防止每个回合结束都重复弹同一个 modal
+    if (!G.kingdomLoseShown) {
+      const player = G.countries[G.playerCountryId];
+      if (player && player.eliminated && player.cells.length === 0) {
+        G.kingdomLoseShown = true;
+        addLog(`☠ 王朝覆灭! 你的国家已被消灭,游戏结束 (可继续观战)`, 'turn');
+        showKingdomLose();
+        return true;
+      }
     }
-    // 玩家统一全图 = 胜利
+    // 玩家统一全图 = 胜利 (强制结束, 不可观战)
     const alive = G.alliances.filter(a => !a.eliminated);
     if (alive.length === 1 && alive[0].id === G.playerAllianceId) {
       G.phase = 'finished';
@@ -1938,6 +2033,8 @@ function endTurn() {
     }
   }
 
+  // 神战模式 OR 王朝模式非玩家胜: 仅剩 1 个盟时强制结束
+  // 否则 (剩余 2+ 盟) 只显示"继续观战"按钮, 玩家可点继续推进
   const alive = G.alliances.filter(a => !a.eliminated);
   if (alive.length === 1) {
     G.phase = 'finished';
@@ -1966,10 +2063,57 @@ function showWin(winner) {
   const totalCells = GRID * GRID;
   const owned = winner.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
   document.getElementById('win-desc').textContent =
-    `经过 ${G.turn} 回合，征服了 ${owned}/${totalCells} 格领土。`;
+    `经过 ${G.turn} 回合，征服了 ${owned}/${totalCells} 格领土。\n点击「继续观战」可让 AI 跑完后续;「↺ 重新开始」开新一局。`;
   ws.style.display = 'flex';
   stopAuto();
   stopRenderLoop();  // 游戏结束,停止动画循环
+  // 不置灰按钮: 玩家点"继续观战"后想 step/auto 都得能用
+}
+
+function showKingdomLose() {
+  const ws = document.getElementById('win-screen');
+  document.getElementById('win-title').textContent = '☠ 王朝覆灭';
+  document.getElementById('win-title').style.color = '#f44';
+  document.getElementById('win-title').style.textShadow = '0 0 40px #f44';
+  const player = G.countries[G.playerCountryId];
+  const killerName = player && player.killedBy !== null
+    ? G.countries[player.killedBy].name
+    : '未知';
+  document.getElementById('win-desc').textContent =
+    `你的国家在第 ${G.turn} 回合被 ${killerName} 消灭。\n点击「继续观战」可让 AI 决出最终胜者;「↺ 重新开始」开新一局。`;
+  ws.style.display = 'flex';
+  stopAuto();
+  stopRenderLoop();
+  // 不置灰按钮: 玩家可继续 step 看 AI 后续
+}
+
+// 关闭胜利/失败 modal 并继续观战: 恢复 running 状态
+function continueSpectate() {
+  document.getElementById('win-screen').style.display = 'none';
+  if (!G) return;
+  // 游戏是否真结束? 若只有 1 个存活盟, 才算真结束
+  const alive = G.alliances.filter(a => !a.eliminated);
+  if (alive.length <= 1) {
+    addLog('👁 游戏已真正结束 (仅剩 1 个盟), 请重新开始', 'info');
+    return;
+  }
+  // phase 已经被 endTurn 设为 finished, 拉回 running 让 step/auto 继续
+  // 玩家国家被消灭但还想观战, 也允许继续
+  G.phase = 'running';
+  if (G.currentActorIdx >= G.turnOrder.length) {
+    G.currentActorIdx = 0;
+  }
+  // 神战模式: phase 拉回后, 复活/分裂等机制才能继续
+  // 王朝模式: 玩家国家已消, 单纯让 AI 跑
+  if (G.gameMode === 'kingdom') {
+    addLog('👁 进入观战模式: AI 继续决出胜者 (你的国家已消, 仅观战)', 'info');
+  } else {
+    addLog('👁 进入观战模式: AI 继续推进', 'info');
+  }
+  document.getElementById('btn-step').disabled = false;
+  document.getElementById('btn-auto').disabled = false;
+  // 重新启动渲染循环
+  if (typeof startRenderLoop === 'function') startRenderLoop();
 }
 
 // ============================================================
@@ -2063,6 +2207,27 @@ function render() {
       ctx.lineWidth = 0.5;
       ctx.strokeRect(x, y, CELL, CELL);
 
+      // 王朝模式: 玩家国家格子加金色描边 + 星形标记, 一眼能看出"这是我的"
+      if (G.gameMode === 'kingdom' && cell.owner === G.playerCountryId) {
+        ctx.strokeStyle = '#fff200';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3);
+        // 右上角画一个小星标
+        ctx.fillStyle = '#fff200';
+        ctx.beginPath();
+        const sx = x + CELL - 6, sy = y + 6;
+        ctx.moveTo(sx, sy - 4);
+        ctx.lineTo(sx + 1.2, sy - 1.2);
+        ctx.lineTo(sx + 4, sy);
+        ctx.lineTo(sx + 1.2, sy + 1.2);
+        ctx.lineTo(sx, sy + 4);
+        ctx.lineTo(sx - 1.2, sy + 1.2);
+        ctx.lineTo(sx - 4, sy);
+        ctx.lineTo(sx - 1.2, sy - 1.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       // Zone boundary lines (仅标准模式, 随机模式无同心圈)
       if (!G.zoneMap && (r === Math.round(_center - _midR) || r === Math.round(_center + _midR) ||
           c === Math.round(_center - _midR) || c === Math.round(_center + _midR) ||
@@ -2083,12 +2248,13 @@ function render() {
         ctx.fillRect(x+1, y+CELL-4, (CELL-2)*pct, 3);
       }
 
-      // Country tag - show first character of country name
+      // Country tag - show first character of country name (玩家国家用★)
       if (cell.owner !== null) {
         const country = G.countries[cell.owner];
-        const tag = country.name[0];
-        ctx.fillStyle = '#ffffffcc';
-        ctx.font = 'bold 9px sans-serif';
+        const isPlayer = G.gameMode === 'kingdom' && cell.owner === G.playerCountryId;
+        const tag = isPlayer ? '★' : country.name[0];
+        ctx.fillStyle = isPlayer ? '#1a1a00' : '#ffffffcc';
+        ctx.font = isPlayer ? 'bold 14px sans-serif' : 'bold 9px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(tag, x + CELL/2, y + CELL/2 - 1);
@@ -2474,7 +2640,7 @@ function renderKingdomPanel(body) {
           <div style="flex:1;font-weight:bold;">${c.name}</div>
           <div style="font-size:0.85em;"><span class="${dipClass}">${dipName}</span></div>
         </div>
-        <div class="kp-stat"><span class="kp-stat-label">性格</span><span class="kp-stat-value">${c.personality}</span></div>
+        <div class="kp-stat"><span class="kp-stat-label">性格</span><span class="kp-stat-value">${(KINGDOM_PERSONALITIES[c.personality] || {name: c.personality}).name}</span></div>
         <div class="kp-stat"><span class="kp-stat-label">领土</span><span class="kp-stat-value">${c.cells.length} 格</span></div>
         <div class="kp-stat"><span class="kp-stat-label">击杀</span><span class="kp-stat-value">${c.killCount}</span></div>
         <div class="kp-section">
@@ -2521,7 +2687,7 @@ function renderKingdomPanel(body) {
         <div class="kp-stat"><span class="kp-stat-label">领土</span><span class="kp-stat-value">${player.cells.length} 格</span></div>
         <div class="kp-stat"><span class="kp-stat-label">AP</span><span class="kp-stat-value">${player.actionPoints}</span></div>
         <div class="kp-stat"><span class="kp-stat-label">击杀</span><span class="kp-stat-value">${player.killCount}</span></div>
-        <div class="kp-stat"><span class="kp-stat-label">性格</span><span class="kp-stat-value">${player.personality}</span></div>
+        <div class="kp-stat"><span class="kp-stat-label">性格</span><span class="kp-stat-value">${(KINGDOM_PERSONALITIES[player.personality] || {name: player.personality}).name}</span></div>
       </div>
 
       <div class="kp-section">
@@ -2564,59 +2730,104 @@ function kingdomSetTax(v) {
 function kingdomStartTurnHook() {
   for (const c of G.countries) {
     if (c.eliminated) continue;
-    // 税率影响民心: 高税率 -> 民心下降
-    c.morale = Math.max(0, Math.min(100, c.morale + c.taxRate * KINGDOM_TAX_MORALE_SCALE));
-    // 玩家额外: 税率影响 AP(高税率 -> AP +)
-    // (此逻辑由 calcActionPoints 调用,这里只记录 tax 状态)
+    // 税率影响民心 (非线性: 0~20 仁政回升, 20~50 中庸, 50~80 重税, 80+ 暴政暴跌)
+    c.morale = Math.max(0, Math.min(100, c.morale + calcTaxMoraleDelta(c.taxRate)));
   }
   const player = G.countries[G.playerCountryId];
   if (player && !player.eliminated && G.turn % 5 === 0) {
     addLog(`🏛 王国概况: 领土 ${player.cells.length} 格 · 民心 ${Math.round(player.morale)} · 税率 ${player.taxRate}%`, 'kingdom');
   }
+  // AI 性格驱动行为
+  aiPersonalityBehavior();
 }
 
-// 王朝模式: 玩家失败
-function showKingdomLose() {
-  const ws = document.getElementById('win-screen');
-  document.getElementById('win-title').textContent = '☠ 王朝覆灭';
-  document.getElementById('win-title').style.color = '#f44';
-  document.getElementById('win-title').style.textShadow = '0 0 40px #f44';
-  const player = G.countries[G.playerCountryId];
-  const killerName = player && player.killedBy !== null
-    ? G.countries[player.killedBy].name
-    : '未知';
-  document.getElementById('win-desc').textContent =
-    `你的国家在第 ${G.turn} 回合被 ${killerName} 消灭。可继续观战。`;
-  ws.style.display = 'flex';
-  stopAuto();
-  stopRenderLoop();
+// 根据 AI 性格返回实际参数 (chaotic 性格每回合重新随机)
+function getAIPersonalityParams(country) {
+  const p = KINGDOM_PERSONALITIES[country.personality];
+  if (!p) return null;
+  if (p.attackBias < 0) {
+    // 混乱型: 每回合重新摇
+    return {
+      name: p.name,
+      attackBias: Math.random(),
+      allyBias: Math.random(),
+      taxPref: Math.floor(Math.random() * 100),
+      growthBias: Math.random(),
+      moraleFloor: Math.floor(Math.random() * 80),
+    };
+  }
+  return p;
 }
+
+// AI 性格驱动行为: 每回合根据性格调税率 / 尝试结盟 / 影响攻击目标
+function aiPersonalityBehavior() {
+  if (!G || G.gameMode !== 'kingdom') return;
+  for (const c of G.countries) {
+    if (c.eliminated) continue;
+    if (c.isPlayer) continue;  // 玩家自己控制
+    const p = getAIPersonalityParams(c);
+    if (!p) continue;
+    // 1) 自动调税率: 朝 taxPref 靠拢 (缓慢, 避免突然从 30 跳到 75)
+    const drift = (p.taxPref - c.taxRate) * 0.1;
+    c.taxRate = Math.max(0, Math.min(100, Math.round(c.taxRate + drift)));
+    // 2) 性格影响民心容忍: 越低越不在意, 但民心真的暴政 (calcTaxMoraleDelta 已处理) 仍然会掉
+    // (无额外操作, 因为 calcTaxMoraleDelta 已统一处理)
+    // 3) 外交: diplomatic/aggressive 性格概率触发结盟
+    if (p.allyBias > 0.6 && G.diplomacy && Math.random() < 0.05) {
+      aiTryProposeAlly(c);
+    }
+  }
+}
+
+// AI 自动结盟: diplomatic 性格为主, aggro 几乎不会主动结盟
+function aiTryProposeAlly(country) {
+  if (!G.diplomacy) return;
+  const myAlliId = country.allianceId;
+  // 找不同盟、不同关系(=中立或被宣战)的盟
+  const candidates = G.alliances.filter(a => {
+    if (a.id === myAlliId) return false;
+    if (a.eliminated) return false;
+    return G.diplomacy[myAlliId][a.id] === DIPLOMACY_NEUTRAL;
+  });
+  if (candidates.length === 0) return;
+  // 优先结盟比自己弱的 (贪心外交)
+  const target = candidates.sort((a, b) => a.cells.length - b.cells.length)[0];
+  if (!target) return;
+  G.diplomacy[myAlliId][target.id] = DIPLOMACY_ALLY;
+  G.diplomacy[target.id][myAlliId] = DIPLOMACY_ALLY;
+  addLog(`🤝 ${G.alliances[myAlliId].name} 与 ${G.alliances[target.id].name} 缔结同盟`, 'diplomacy');
+}
+// 王朝模式: 玩家失败 (此副本已删除, 见第 2009 行的统一定义)
 
 function kingdomProposeAlly(aid) {
   if (!G || G.gameMode !== 'kingdom') return;
   if (aid === G.playerAllianceId) return;
+  if (G.countries[G.playerCountryId]?.eliminated) return;  // 玩家已灭, 外交冻结
   G.diplomacy[G.playerAllianceId][aid] = DIPLOMACY_ALLY;
   G.diplomacy[aid][G.playerAllianceId] = DIPLOMACY_ALLY;
   addLog(`🤝 ${G.alliances[G.playerAllianceId].name} 与 ${G.alliances[aid].name} 缔结同盟`, 'diplomacy');
-  renderCountryInfo();
+  // 全量更新: 盟列表 + 右侧详情 + 日志都刷
+  updateAll();
 }
 
 function kingdomDeclareWar(aid) {
   if (!G || G.gameMode !== 'kingdom') return;
   if (aid === G.playerAllianceId) return;
+  if (G.countries[G.playerCountryId]?.eliminated) return;  // 玩家已灭, 外交冻结
   G.diplomacy[G.playerAllianceId][aid] = DIPLOMACY_ENEMY;
   G.diplomacy[aid][G.playerAllianceId] = DIPLOMACY_ENEMY;
   addLog(`⚔ ${G.alliances[G.playerAllianceId].name} 向 ${G.alliances[aid].name} 宣战!`, 'diplomacy');
-  renderCountryInfo();
+  updateAll();
 }
 
 function kingdomResetDiplomacy(aid) {
   if (!G || G.gameMode !== 'kingdom') return;
   if (aid === G.playerAllianceId) return;
+  if (G.countries[G.playerCountryId]?.eliminated) return;  // 玩家已灭, 外交冻结
   G.diplomacy[G.playerAllianceId][aid] = DIPLOMACY_NEUTRAL;
   G.diplomacy[aid][G.playerAllianceId] = DIPLOMACY_NEUTRAL;
   addLog(`↺ ${G.alliances[G.playerAllianceId].name} 与 ${G.alliances[aid].name} 恢复中立`, 'diplomacy');
-  renderCountryInfo();
+  updateAll();
 }
 
 function updateAll() { updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); renderCountryInfo(); }
@@ -3205,13 +3416,51 @@ document.getElementById('btn-start').addEventListener('click', () => {
   openSetupModal();
 });
 
+function restartGame() {
+  // 关闭胜利/失败 modal, 重置所有运行态, 打开 setup 让玩家重开一局
+  document.getElementById('win-screen').style.display = 'none';
+  stopAuto();
+  stopRenderLoop();
+  if (typeof attackEffects !== 'undefined') attackEffects = [];
+  if (G) {
+    G.phase = 'idle';
+    G.turn = 0;
+    G.currentActorIdx = 0;
+    G.turnOrder = [];
+    G.kingdomLoseShown = false;  // 重置一次性 modal 标志
+  }
+  godState.mode = null;
+  // 打开设置模态
+  openSetupModal();
+}
+
 document.getElementById('btn-step').addEventListener('click', () => {
+  if (!G) return;
+  if (G.phase === 'finished') {
+    // 已结束, 优先建议继续观战
+    if (G.alliances.filter(a => !a.eliminated).length > 1) {
+      // 还有多个盟存活 → 自动恢复观战
+      continueSpectate();
+    } else {
+      addLog('💡 游戏已真正结束, 请 ↺ 重新开始', 'info');
+      return;
+    }
+  }
   if (!stepOne()) return;
   updateAll();
 });
 
 document.getElementById('btn-auto').addEventListener('click', () => {
-  if (G && G.phase === 'running') startAuto();
+  if (!G) return;
+  if (G.phase === 'finished') {
+    if (G.alliances.filter(a => !a.eliminated).length > 1) {
+      continueSpectate();
+    } else {
+      addLog('💡 游戏已真正结束, 请重新开始', 'info');
+      return;
+    }
+  }
+  startAuto();
 });
 
 document.getElementById('btn-stop').addEventListener('click', stopAuto);

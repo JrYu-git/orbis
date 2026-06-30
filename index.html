@@ -937,7 +937,12 @@ function generateNamesFromTheme(theme, alli, perA) {
     }
     const names = shuffled.slice(0, alli * perA);
     while (names.length < alli * perA) names.push('国' + (names.length + 1));
-    return { countryNames: names, allianceNames: null };
+    // 联盟以编号命名: 1号盟、2号盟...
+    const allianceNames = [];
+    for (let a = 0; a < alli; a++) {
+      allianceNames.push((a + 1) + '号盟');
+    }
+    return { countryNames: names, allianceNames };
   }
   return null; // default
 }

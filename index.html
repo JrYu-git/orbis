@@ -812,6 +812,47 @@ const DIPLOMACY_ENEMY = 2;
 // ============================================================
 var G = null;
 
+const $ = (id) => document.getElementById(id);
+const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+const setDisplay = (id, value) => { $(id).style.display = value; };
+const getCheckedValue = (name, fallback = '') => document.querySelector(`input[name="${name}"]:checked`)?.value || fallback;
+
+function setControlButtons({ stepDisabled = false, autoDisabled = false, autoVisible = true, stopVisible = false, startText = '▶ 开始游戏' } = {}) {
+  const stepBtn = $('btn-step');
+  const autoBtn = $('btn-auto');
+  const stopBtn = $('btn-stop');
+  const startBtn = $('btn-start');
+  stepBtn.disabled = stepDisabled;
+  autoBtn.disabled = autoDisabled;
+  autoBtn.style.display = autoVisible ? 'inline-block' : 'none';
+  stopBtn.style.display = stopVisible ? 'inline-block' : 'none';
+  if (startBtn) startBtn.textContent = startText;
+}
+
+function resetGodButtons() {
+  ['btn-atk-buff', 'btn-def-buff', 'btn-meteor', 'btn-betray', 'btn-split', 'btn-revolt'].forEach((id) => {
+    $(id).style.outline = '';
+  });
+}
+
+function setRadioSelectionState(containerSelector) {
+  $$(containerSelector).forEach((lab) => {
+    const inp = lab.querySelector('input');
+    lab.classList.toggle('selected', inp && inp.checked);
+  });
+}
+
+function setWinScreen({ titleText, descText, color = '', shadow = '' }) {
+  const ws = $('win-screen');
+  const title = $('win-title');
+  const desc = $('win-desc');
+  title.textContent = titleText;
+  title.style.color = color;
+  title.style.textShadow = shadow;
+  desc.textContent = descText;
+  ws.style.display = 'flex';
+}
+
 function getZone(r, c) {
   // 随机地图模式: 从预生成的 zoneMap 读取
   if (G && G.zoneMap) return G.zoneMap[r][c];
@@ -1793,6 +1834,34 @@ function attackCell(attacker, tr, tc) {
 // ============================================================
 //  AI TURN (with randomness)
 // ============================================================
+function runCountryAttackLoop(country) {
+  if (country.actionPoints <= 0) return;
+
+  let actions = 0;
+  const maxActions = 500;
+  while (country.actionPoints > 0 && actions++ < maxActions) {
+    const targets = getAttackTargets(country);
+    if (targets.length === 0) break;
+
+    const target = pickTargetWithRandomness(targets, country.actionPoints, country);
+    if (!target) break;
+
+    const realDefLeft = G.map[target.r][target.c].defLeft;
+    const canCapture = realDefLeft <= country.actionPoints;
+    if (!canCapture) {
+      const cheapest = targets.reduce((best, t) =>
+        G.map[t.r][t.c].defLeft < G.map[best.r][best.c].defLeft ? t : best
+      , targets[0]);
+      if (country.actionPoints > 0 && G.map[cheapest.r][cheapest.c].defLeft > 0) {
+        attackCell(country, cheapest.r, cheapest.c);
+      }
+      break;
+    }
+
+    attackCell(country, target.r, target.c);
+  }
+}
+
 function doCountryTurn(countryId) {
   const country = G.countries[countryId];
   if (country.eliminated) return;
@@ -1806,34 +1875,7 @@ function doCountryTurn(countryId) {
   }
 
   if (country.actionPoints <= 0) return;
-
-  const ap0 = country.actionPoints;
-  let actions = 0;
-  const maxActions = 500;
-
-  while (country.actionPoints > 0 && actions++ < maxActions) {
-    const targets = getAttackTargets(country);
-    if (targets.length === 0) break;
-
-    const target = pickTargetWithRandomness(targets, country.actionPoints, country);
-    if (!target) break;
-
-    // Use real-time defLeft (not cached snapshot) for accurate canCapture check
-    const realDefLeft = G.map[target.r][target.c].defLeft;
-    const canCapture = realDefLeft <= country.actionPoints;
-    if (!canCapture) {
-      // Chip at the cheapest target to wear it down
-      const cheapest = targets.reduce((best, t) =>
-        G.map[t.r][t.c].defLeft < G.map[best.r][best.c].defLeft ? t : best
-      , targets[0]);
-      if (country.actionPoints > 0 && G.map[cheapest.r][cheapest.c].defLeft > 0) {
-        attackCell(country, cheapest.r, cheapest.c);
-      }
-      break;
-    }
-
-    attackCell(country, target.r, target.c);
-  }
+  runCountryAttackLoop(country);
 }
 
 // ============================================================
@@ -1899,26 +1941,7 @@ function doPlayerCommandTurn(country) {
 // 默认 AI 逻辑 (从 doCountryTurn 提取, 供玩家无指令时复用)
 function runDefaultAI(country) {
   if (country.actionPoints <= 0) return;
-  let actions = 0;
-  const maxActions = 500;
-  while (country.actionPoints > 0 && actions++ < maxActions) {
-    const targets = getAttackTargets(country);
-    if (targets.length === 0) break;
-    const target = pickTargetWithRandomness(targets, country.actionPoints, country);
-    if (!target) break;
-    const realDefLeft = G.map[target.r][target.c].defLeft;
-    const canCapture = realDefLeft <= country.actionPoints;
-    if (!canCapture) {
-      const cheapest = targets.reduce((best, t) =>
-        G.map[t.r][t.c].defLeft < G.map[best.r][best.c].defLeft ? t : best
-      , targets[0]);
-      if (country.actionPoints > 0 && G.map[cheapest.r][cheapest.c].defLeft > 0) {
-        attackCell(country, cheapest.r, cheapest.c);
-      }
-      break;
-    }
-    attackCell(country, target.r, target.c);
-  }
+  runCountryAttackLoop(country);
 }
 //  BETRAYAL (叛变)
 // ============================================================
@@ -2339,38 +2362,34 @@ function stepOne() {
 }
 
 function showWin(winner) {
-  const ws = document.getElementById('win-screen');
-  document.getElementById('win-title').textContent = `🏆 ${winner.name} 统一世界！`;
   const totalCells = GRID * GRID;
   const owned = winner.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
-  document.getElementById('win-desc').textContent =
-    `经过 ${G.turn} 回合，征服了 ${owned}/${totalCells} 格领土。\n点击「继续观战」可让 AI 跑完后续;「↺ 重新开始」开新一局。`;
-  ws.style.display = 'flex';
+  setWinScreen({
+    titleText: `🏆 ${winner.name} 统一世界！`,
+    descText: `经过 ${G.turn} 回合，征服了 ${owned}/${totalCells} 格领土。\n点击「继续观战」可让 AI 跑完后续;「↺ 重新开始」开新一局。`,
+  });
   stopAuto();
-  stopRenderLoop();  // 游戏结束,停止动画循环
-  // 不置灰按钮: 玩家点"继续观战"后想 step/auto 都得能用
+  stopRenderLoop();
 }
 
 function showKingdomLose() {
-  const ws = document.getElementById('win-screen');
-  document.getElementById('win-title').textContent = '☠ 王朝覆灭';
-  document.getElementById('win-title').style.color = '#f44';
-  document.getElementById('win-title').style.textShadow = '0 0 40px #f44';
   const player = G.countries[G.playerCountryId];
   const killerName = player && player.killedBy !== null
     ? G.countries[player.killedBy].name
     : '未知';
-  document.getElementById('win-desc').textContent =
-    `你的国家在第 ${G.turn} 回合被 ${killerName} 消灭。\n点击「继续观战」可让 AI 决出最终胜者;「↺ 重新开始」开新一局。`;
-  ws.style.display = 'flex';
+  setWinScreen({
+    titleText: '☠ 王朝覆灭',
+    descText: `你的国家在第 ${G.turn} 回合被 ${killerName} 消灭。\n点击「继续观战」可让 AI 决出最终胜者;「↺ 重新开始」开新一局。`,
+    color: '#f44',
+    shadow: '0 0 40px #f44',
+  });
   stopAuto();
   stopRenderLoop();
-  // 不置灰按钮: 玩家可继续 step 看 AI 后续
 }
 
 // 关闭胜利/失败 modal 并继续观战: 恢复 running 状态
 function continueSpectate() {
-  document.getElementById('win-screen').style.display = 'none';
+  $('win-screen').style.display = 'none';
   if (!G) return;
   // 游戏是否真结束? 若只有 1 个存活盟, 才算真结束
   const alive = G.alliances.filter(a => !a.eliminated);
@@ -2391,8 +2410,7 @@ function continueSpectate() {
   } else {
     addLog('👁 进入观战模式: AI 继续推进', 'info');
   }
-  document.getElementById('btn-step').disabled = false;
-  document.getElementById('btn-auto').disabled = false;
+  setControlButtons({ stepDisabled: false, autoDisabled: false });
   // 重新启动渲染循环
   if (typeof startRenderLoop === 'function') startRenderLoop();
 }
@@ -3611,12 +3629,12 @@ let autoInterval = 500;
 
 function stopAuto() {
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-  document.getElementById('btn-auto').style.display = 'inline-block';
-  document.getElementById('btn-auto').disabled = false;
-  document.getElementById('btn-stop').style.display = 'none';
-  if (G && G.phase === 'running') {
-    document.getElementById('btn-step').disabled = false;
-  }
+  setControlButtons({
+    stepDisabled: G && G.phase === 'running' ? false : true,
+    autoDisabled: false,
+    autoVisible: true,
+    stopVisible: false,
+  });
 }
 
 function startAuto() {
@@ -3625,9 +3643,7 @@ function startAuto() {
     if (!stepOne() || G.phase !== 'running') { stopAuto(); }
     updateAll();
   }, autoInterval);
-  document.getElementById('btn-auto').style.display = 'none';
-  document.getElementById('btn-stop').style.display = 'inline-block';
-  document.getElementById('btn-step').disabled = true;
+  setControlButtons({ stepDisabled: true, autoDisabled: false, autoVisible: false, stopVisible: true });
 }
 
 // ============================================================
@@ -3656,15 +3672,15 @@ function countOuterCells(grid) {
 
 function updateSetupSummary() {
   const grid = parseInt(document.querySelector('input[name="grid"]:checked').value);
-  const alli = Math.max(2, Math.min(10, parseInt(document.getElementById('setup-alliances').value) || 0));
-  const perA = Math.max(1, Math.min(10, parseInt(document.getElementById('setup-per-alliance').value) || 0));
+  const alli = Math.max(2, Math.min(10, parseInt($('setup-alliances').value) || 0));
+  const perA = Math.max(1, Math.min(10, parseInt($('setup-per-alliance').value) || 0));
   const total = alli * perA;
   const outerN = countOuterCells(grid);
-  const names = parseNamesText(document.getElementById('setup-names').value);
-  const mapMode = document.querySelector('input[name="mapmode"]:checked')?.value || 'standard';
-  const voidPct = parseInt(document.getElementById('setup-void-density').value) || 0;
-  const gameMode = document.querySelector('input[name="gamemode"]:checked')?.value || 'god';
-  const summary = document.getElementById('setup-summary');
+  const names = parseNamesText($('setup-names').value);
+  const mapMode = getCheckedValue('mapmode', 'standard');
+  const voidPct = parseInt($('setup-void-density').value) || 0;
+  const gameMode = getCheckedValue('gamemode', 'god');
+  const summary = $('setup-summary');
   const lines = [
     `游戏模式: <b>${gameMode === 'kingdom' ? '👑 王朝模式' : '⚡ 神战模式'}</b>`,
     `地图 ${grid}×${grid} · ${alli} 盟 × ${perA} 国/盟 = <b>${total} 国</b>`,
@@ -3695,7 +3711,7 @@ function updateSetupSummary() {
   if (names.length) {
     lines.push(`国名: 手填 ${names.length} 个${names.length >= total ? '(取前 '+total+')' : '(不足补 "国N")'}`);
   } else {
-    const theme = document.getElementById('setup-name-theme').value;
+    const theme = $('setup-name-theme').value;
     if (theme === 'myth') {
       lines.push(`国名: <b>神话主题</b> — 取前 ${Math.min(alli,12)} 组 × ${perA} 国 = ${Math.min(alli,12)*perA} (固定搭配,主神为盟主)`);
       if (alli > 12) lines.push(`⚠ 神话池仅 12 组,第 13+ 盟将用默认名`);
@@ -3720,7 +3736,7 @@ function updateSetupSummary() {
   if (gameMode === 'kingdom') {
     lines.push(`👑 王朝模式: 随机抽 1 国为玩家,带民心/税率/外交系统,上帝之力不可用`);
     // 名字主题约束
-    const theme = document.getElementById('setup-name-theme').value;
+    const theme = $('setup-name-theme').value;
     if (theme === 'genshin' && alli !== 7) {
       lines.push(`⚠ 王朝+提瓦特主题: 盟数将自动调整为 7`);
     } else if (theme === 'myth' && alli > 12) {
@@ -3740,68 +3756,62 @@ function updateSetupSummary() {
   }
   summary.innerHTML = lines.join('<br>');
   // 同步 radio 选中样式
-  document.querySelectorAll('#setup-grid label').forEach(lab => {
-    const inp = lab.querySelector('input');
-    lab.classList.toggle('selected', inp.checked);
-  });
-  document.querySelectorAll('#setup-mapmode label').forEach(lab => {
-    const inp = lab.querySelector('input');
-    lab.classList.toggle('selected', inp.checked);
-  });
+  setRadioSelectionState('#setup-grid label');
+  setRadioSelectionState('#setup-mapmode label');
 }
 
 function openSetupModal() {
-  document.getElementById('setup-grid').querySelector('input[value="20"]').checked = true;
+  $('setup-grid').querySelector('input[value="20"]').checked = true;
   document.querySelector('input[name="mapmode"][value="standard"]').checked = true;
-  document.getElementById('setup-void-row').style.display = 'none';
-  document.getElementById('setup-void-density').value = 20;
-  document.getElementById('setup-void-val').textContent = '20%';
-  document.getElementById('setup-alliances').value = ALLIANCES;
-  document.getElementById('setup-per-alliance').value = COUNTRIES_PER_ALLIANCE;
-  document.getElementById('setup-name-theme').value = 'default';
-  document.getElementById('setup-alliances').disabled = false;
+  setDisplay('setup-void-row', 'none');
+  $('setup-void-density').value = 20;
+  $('setup-void-val').textContent = '20%';
+  $('setup-alliances').value = ALLIANCES;
+  $('setup-per-alliance').value = COUNTRIES_PER_ALLIANCE;
+  $('setup-name-theme').value = 'default';
+  $('setup-alliances').disabled = false;
   // 预填当前国名(从 G 拿不到就空)
   const existing = (G && G.countries) ? G.countries.map(c => c.name).join('\n') : '';
-  document.getElementById('setup-names').value = existing;
-  document.getElementById('setup-overlay').style.display = 'flex';
+  $('setup-names').value = existing;
+  setDisplay('setup-overlay', 'flex');
   updateSetupSummary();
 }
 
 function closeSetupModal() {
-  document.getElementById('setup-overlay').style.display = 'none';
+  setDisplay('setup-overlay', 'none');
 }
 
 function readSetupConfig() {
   const grid = parseInt(document.querySelector('input[name="grid"]:checked').value);
-  const alli = Math.max(2, Math.min(10, parseInt(document.getElementById('setup-alliances').value) || 2));
-  const perA = Math.max(1, Math.min(10, parseInt(document.getElementById('setup-per-alliance').value) || 1));
-  const nameTheme = document.getElementById('setup-name-theme').value;
+  const alli = Math.max(2, Math.min(10, parseInt($('setup-alliances').value) || 2));
+  const perA = Math.max(1, Math.min(10, parseInt($('setup-per-alliance').value) || 1));
+  const nameTheme = $('setup-name-theme').value;
   // 如果用户手填了名字则用用户名单, 否则留空让 applyConfig 按主题生成
-  const rawNames = parseNamesText(document.getElementById('setup-names').value);
+  const rawNames = parseNamesText($('setup-names').value);
   const names = rawNames.length ? rawNames : null;
-  const mapMode = document.querySelector('input[name="mapmode"]:checked')?.value || 'standard';
-  const voidDensity = (parseInt(document.getElementById('setup-void-density').value) || 0) / 100;
-  const gameMode = document.querySelector('input[name="gamemode"]:checked')?.value || 'god';
+  const mapMode = getCheckedValue('mapmode', 'standard');
+  const voidDensity = (parseInt($('setup-void-density').value) || 0) / 100;
+  const gameMode = getCheckedValue('gamemode', 'god');
   return { grid, alliances: alli, perAlliance: perA, countryNames: names, nameTheme, mapMode, voidDensity, gameMode };
 }
 
 document.querySelectorAll('input[name="grid"]').forEach(r => r.addEventListener('change', updateSetupSummary));
 document.querySelectorAll('input[name="gamemode"]').forEach(r => r.addEventListener('change', updateSetupSummary));
 document.querySelectorAll('input[name="mapmode"]').forEach(r => r.addEventListener('change', () => {
-  const isRandom = document.querySelector('input[name="mapmode"]:checked').value === 'random';
-  document.getElementById('setup-void-row').style.display = isRandom ? 'flex' : 'none';
+  const isRandom = getCheckedValue('mapmode') === 'random';
+  setDisplay('setup-void-row', isRandom ? 'flex' : 'none');
   updateSetupSummary();
 }));
-document.getElementById('setup-void-density').addEventListener('input', () => {
-  document.getElementById('setup-void-val').textContent = document.getElementById('setup-void-density').value + '%';
+$('setup-void-density').addEventListener('input', () => {
+  $('setup-void-val').textContent = $('setup-void-density').value + '%';
   updateSetupSummary();
 });
-document.getElementById('setup-alliances').addEventListener('input', updateSetupSummary);
-document.getElementById('setup-per-alliance').addEventListener('input', updateSetupSummary);
-document.getElementById('setup-names').addEventListener('input', updateSetupSummary);
-document.getElementById('setup-name-theme').addEventListener('change', () => {
-  const theme = document.getElementById('setup-name-theme').value;
-  const alliInput = document.getElementById('setup-alliances');
+$('setup-alliances').addEventListener('input', updateSetupSummary);
+$('setup-per-alliance').addEventListener('input', updateSetupSummary);
+$('setup-names').addEventListener('input', updateSetupSummary);
+$('setup-name-theme').addEventListener('change', () => {
+  const theme = $('setup-name-theme').value;
+  const alliInput = $('setup-alliances');
   // 提瓦特主题: 强制 7 盟
   if (theme === 'genshin') {
     alliInput.value = 7;
@@ -3810,26 +3820,21 @@ document.getElementById('setup-name-theme').addEventListener('change', () => {
     alliInput.disabled = false;
   }
   // 切换主题时清空手填名字(让主题自动生成)
-  document.getElementById('setup-names').value = '';
+  $('setup-names').value = '';
   updateSetupSummary();
 });
-document.getElementById('btn-setup-cancel').addEventListener('click', closeSetupModal);
-document.getElementById('btn-setup-confirm').addEventListener('click', () => {
+$('btn-setup-cancel').addEventListener('click', closeSetupModal);
+$('btn-setup-confirm').addEventListener('click', () => {
   const cfg = readSetupConfig();
   closeSetupModal();
   // 先把画布缩放好,然后再 createGame
-  const c = document.getElementById('mapCanvas');
+  const c = $('mapCanvas');
   c.width = cfg.grid * Math.max(14, Math.round(520 / cfg.grid));
   c.height = c.width;
   // 复位自动运行
   stopAuto();
   godState.mode = null;
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
+  resetGodButtons();
   G = createGame(cfg);
   selectedCountryId = null;
   // 输出约束适配日志
@@ -3842,15 +3847,66 @@ document.getElementById('btn-setup-confirm').addEventListener('click', () => {
   updateAll();
   startRenderLoop();  // 启动战斗动画渲染循环
   render();           // 立即绘制首帧
-  document.getElementById('btn-start').textContent = '↺ 重新开始';
-  document.getElementById('btn-step').disabled = false;
-  document.getElementById('btn-auto').disabled = false;
+  setControlButtons({ stepDisabled: false, autoDisabled: false, startText: '↺ 重新开始' });
   addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国${cfg.mapMode === 'random' ? ` · 随机地图(虚空${Math.round(cfg.voidDensity*100)}%)` : ''}${cfg.nameTheme && cfg.nameTheme !== 'default' ? ` · 名字主题: ${NAME_POOLS[cfg.nameTheme].label}` : ''}`, 'info');
 });
 
 // ============================================================
 //  BUTTONS
 // ============================================================
+function drawBlankMap() {
+  const coreR = Math.max(2, Math.round(GRID * 0.18));
+  const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
+  const center = (GRID - 1) / 2;
+  for (let r = 0; r < GRID; r++) {
+    for (let c = 0; c < GRID; c++) {
+      const zone = getZone(r, c);
+      const x = c * CELL, y = r * CELL;
+      ctx.fillStyle = ZONE_BG[zone];
+      ctx.fillRect(x, y, CELL, CELL);
+      ctx.strokeStyle = '#1a1a2a'; ctx.lineWidth = 0.5;
+      ctx.strokeRect(x, y, CELL, CELL);
+    }
+  }
+  const even = (GRID % 2 === 0);
+  ctx.strokeStyle = '#555588'; ctx.lineWidth = 1.5;
+  const midX = (center - midR + (even ? 0.5 : 1)) * CELL;
+  const midY = (center - midR + (even ? 0.5 : 1)) * CELL;
+  const midSize = (even ? 2 * midR : 2 * midR - 1) * CELL;
+  ctx.strokeRect(midX, midY, midSize, midSize);
+  const coreX = (center - coreR + (even ? 0.5 : 1)) * CELL;
+  const coreY = (center - coreR + (even ? 0.5 : 1)) * CELL;
+  const coreSize = (even ? 2 * coreR : 2 * coreR - 1) * CELL;
+  ctx.strokeRect(coreX, coreY, coreSize, coreSize);
+}
+
+function setGodMode(mode) {
+  const nextMode = godState.mode === mode ? null : mode;
+  godState.mode = nextMode;
+  const buttons = {
+    atk: document.getElementById('btn-atk-buff'),
+    def: document.getElementById('btn-def-buff'),
+    meteor: document.getElementById('btn-meteor'),
+    betray: document.getElementById('btn-betray'),
+    split: document.getElementById('btn-split'),
+    revolt: document.getElementById('btn-revolt')
+  };
+  const labels = {
+    atk: '点击地图选择国家 → 攻击加成',
+    def: '点击地图选择国家 → 防御加成',
+    meteor: '点击地图 → 陨石撞击',
+    betray: '点击地图 → 策反该国',
+    split: '点击地图 → 裂解该联盟',
+    revolt: '点击地图 → 叛乱复国'
+  };
+  Object.entries(buttons).forEach(([key, btn]) => {
+    btn.style.outline = key === mode && nextMode !== null ? '2px solid #ff0' : '';
+  });
+  updateGodPanel();
+  addLog(`☀ 上帝模式: ${nextMode ? labels[mode] : '关闭'}`, 'info');
+  updateAll();
+}
+
 document.getElementById('btn-start').addEventListener('click', () => {
   // 改为打开 setup 模态(而非直接创建)
   openSetupModal();
@@ -3915,133 +3971,34 @@ document.getElementById('btn-auto').addEventListener('click', () => {
 
 document.getElementById('btn-stop').addEventListener('click', stopAuto);
 
-document.getElementById('btn-atk-buff').addEventListener('click', () => {
-  godState.mode = godState.mode === 'atk' ? null : 'atk';
-  document.getElementById('btn-atk-buff').style.outline = godState.mode === 'atk' ? '2px solid #ff0' : '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
-  updateGodPanel();
-  addLog(`☀ 上帝模式: ${godState.mode === 'atk' ? '点击地图选择国家 → 攻击加成' : '关闭'}`, 'info');
-  updateAll();
-});
-document.getElementById('btn-def-buff').addEventListener('click', () => {
-  godState.mode = godState.mode === 'def' ? null : 'def';
-  document.getElementById('btn-def-buff').style.outline = godState.mode === 'def' ? '2px solid #ff0' : '';
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
-  updateGodPanel();
-  addLog(`☀ 上帝模式: ${godState.mode === 'def' ? '点击地图选择国家 → 防御加成' : '关闭'}`, 'info');
-  updateAll();
-});
-document.getElementById('btn-meteor').addEventListener('click', () => {
-  godState.mode = godState.mode === 'meteor' ? null : 'meteor';
-  document.getElementById('btn-meteor').style.outline = godState.mode === 'meteor' ? '2px solid #ff0' : '';
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
-  updateGodPanel();
-  addLog(`☀ 上帝模式: ${godState.mode === 'meteor' ? '点击地图 → 陨石撞击' : '关闭'}`, 'info');
-  updateAll();
-});
-document.getElementById('btn-betray').addEventListener('click', () => {
-  godState.mode = godState.mode === 'betray' ? null : 'betray';
-  document.getElementById('btn-betray').style.outline = godState.mode === 'betray' ? '2px solid #ff0' : '';
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
-  updateGodPanel();
-  addLog(`☀ 上帝模式: ${godState.mode === 'betray' ? '点击地图 → 策反该国' : '关闭'}`, 'info');
-  updateAll();
-});
-document.getElementById('btn-split').addEventListener('click', () => {
-  godState.mode = godState.mode === 'split' ? null : 'split';
-  document.getElementById('btn-split').style.outline = godState.mode === 'split' ? '2px solid #ff0' : '';
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
-  updateGodPanel();
-  addLog(`☀ 上帝模式: ${godState.mode === 'split' ? '点击地图 → 裂解该联盟' : '关闭'}`, 'info');
-  updateAll();
-});
-document.getElementById('btn-revolt').addEventListener('click', () => {
-  godState.mode = godState.mode === 'revolt' ? null : 'revolt';
-  document.getElementById('btn-revolt').style.outline = godState.mode === 'revolt' ? '2px solid #ff0' : '';
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  updateGodPanel();
-  addLog(`☀ 上帝模式: ${godState.mode === 'revolt' ? '点击地图 → 叛乱复国' : '关闭'}`, 'info');
-  updateAll();
-});
+document.getElementById('btn-atk-buff').addEventListener('click', () => setGodMode('atk'));
+document.getElementById('btn-def-buff').addEventListener('click', () => setGodMode('def'));
+document.getElementById('btn-meteor').addEventListener('click', () => setGodMode('meteor'));
+document.getElementById('btn-betray').addEventListener('click', () => setGodMode('betray'));
+document.getElementById('btn-split').addEventListener('click', () => setGodMode('split'));
+document.getElementById('btn-revolt').addEventListener('click', () => setGodMode('revolt'));
 
-document.getElementById('btn-reset').addEventListener('click', () => {
+$('btn-reset').addEventListener('click', () => {
   stopAuto();
   stopRenderLoop();  // 停止动画循环,防止 G=null 后 render() 崩溃
-  document.getElementById('setup-overlay').style.display = 'none';  // 关闭 setup 模态(若开着)
+  setDisplay('setup-overlay', 'none');  // 关闭 setup 模态(若开着)
   godState.mode = null;
-  document.getElementById('btn-atk-buff').style.outline = '';
-  document.getElementById('btn-def-buff').style.outline = '';
-  document.getElementById('btn-meteor').style.outline = '';
-  document.getElementById('btn-betray').style.outline = '';
-  document.getElementById('btn-split').style.outline = '';
-  document.getElementById('btn-revolt').style.outline = '';
+  resetGodButtons();
   G = null;
   selectedCountryId = null;
-  const ciBody = document.getElementById('country-info-body');
+  const ciBody = $('country-info-body');
   if (ciBody) ciBody.innerHTML = '<i style="color:#666;">点击地图上的国家查看详情</i>';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  (function drawBlank() {
-    const coreR = Math.max(2, Math.round(GRID * 0.18));
-    const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
-    const center = (GRID - 1) / 2;
-    for (let r = 0; r < GRID; r++)
-      for (let c = 0; c < GRID; c++) {
-        const zone = getZone(r, c);
-        const x = c*CELL, y = r*CELL;
-        ctx.fillStyle = ZONE_BG[zone];
-        ctx.fillRect(x, y, CELL, CELL);
-        ctx.strokeStyle = '#1a1a2a'; ctx.lineWidth = 0.5;
-        ctx.strokeRect(x, y, CELL, CELL);
-      }
-    // Zone outline —— 对齐到格子边界
-    const even = (GRID % 2 === 0);
-    ctx.strokeStyle = '#555588'; ctx.lineWidth = 1.5;
-    const midX = (center - midR + (even ? 0.5 : 1)) * CELL;
-    const midY = (center - midR + (even ? 0.5 : 1)) * CELL;
-    const midSize = (even ? 2*midR : 2*midR - 1) * CELL;
-    ctx.strokeRect(midX, midY, midSize, midSize);
-    const coreX = (center - coreR + (even ? 0.5 : 1)) * CELL;
-    const coreY = (center - coreR + (even ? 0.5 : 1)) * CELL;
-    const coreSize = (even ? 2*coreR : 2*coreR - 1) * CELL;
-    ctx.strokeRect(coreX, coreY, coreSize, coreSize);
-  })();
-  document.getElementById('turn-info').textContent = '等待开始...';
-  document.getElementById('log-box').innerHTML = '';
-  document.getElementById('country-grid').innerHTML = '';
-  document.getElementById('pie-legend').innerHTML = '';
+  drawBlankMap();
+  $('turn-info').textContent = '等待开始...';
+  $('log-box').innerHTML = '';
+  $('country-grid').innerHTML = '';
+  $('pie-legend').innerHTML = '';
   // 清理饼图
-  const pieCtx = document.getElementById('pie-canvas').getContext('2d');
+  const pieCtx = $('pie-canvas').getContext('2d');
   pieCtx.clearRect(0, 0, 110, 110);
-  document.getElementById('btn-step').disabled = true;
-  document.getElementById('btn-auto').disabled = true;
-  document.getElementById('btn-auto').style.display = 'inline-block';
-  document.getElementById('btn-stop').style.display = 'none';
-  document.getElementById('btn-start').textContent = '▶ 开始游戏';
-  document.getElementById('win-screen').style.display = 'none';
+  setControlButtons({ stepDisabled: true, autoDisabled: true, autoVisible: true, stopVisible: false, startText: '▶ 开始游戏' });
+  $('win-screen').style.display = 'none';
 });
 
 document.getElementById('speed-slider').addEventListener('input', (e) => {
@@ -4053,31 +4010,7 @@ document.getElementById('speed-slider').addEventListener('input', (e) => {
 // ============================================================
 //  INITIAL BLANK MAP
 // ============================================================
-(function drawBlank() {
-  const coreR = Math.max(2, Math.round(GRID * 0.18));
-  const midR  = Math.max(coreR + 2, Math.round(GRID * 0.32));
-  const center = (GRID - 1) / 2;
-  for (let r = 0; r < GRID; r++)
-    for (let c = 0; c < GRID; c++) {
-      const zone = getZone(r, c);
-      const x = c*CELL, y = r*CELL;
-      ctx.fillStyle = ZONE_BG[zone];
-      ctx.fillRect(x, y, CELL, CELL);
-      ctx.strokeStyle = '#1a1a2a'; ctx.lineWidth = 0.5;
-      ctx.strokeRect(x, y, CELL, CELL);
-    }
-  // Zone outline —— 对齐到格子边界
-  const even = (GRID % 2 === 0);
-  ctx.strokeStyle = '#555588'; ctx.lineWidth = 1.5;
-  const midX = (center - midR + (even ? 0.5 : 1)) * CELL;
-  const midY = (center - midR + (even ? 0.5 : 1)) * CELL;
-  const midSize = (even ? 2*midR : 2*midR - 1) * CELL;
-  ctx.strokeRect(midX, midY, midSize, midSize);
-  const coreX = (center - coreR + (even ? 0.5 : 1)) * CELL;
-  const coreY = (center - coreR + (even ? 0.5 : 1)) * CELL;
-  const coreSize = (even ? 2*coreR : 2*coreR - 1) * CELL;
-  ctx.strokeRect(coreX, coreY, coreSize, coreSize);
-})();
+drawBlankMap();
 
 // ============================================================
 //  INTRO SCREEN - 6x6 动画模拟(简化版,无外/中/核心区分)

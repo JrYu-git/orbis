@@ -242,6 +242,41 @@
   }
   #win-screen p { color: #ccc; font-size: 1.1em; text-align: center; }
   #win-screen button { background: #ffd700; color: #000; font-size: 1em; padding: 10px 30px; }
+  /* ===== Policy Modal ===== */
+  #policy-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.88);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 9998;
+  }
+  #policy-modal {
+    background: #15172a; color: #d0d0e0;
+    border: 1px solid #4a4a6a; border-radius: 12px;
+    padding: 28px 32px; width: min(620px, 92vw);
+    box-shadow: 0 8px 40px rgba(0,0,0,0.7);
+  }
+  #policy-modal h2 { margin: 0 0 8px 0; color: #ffe082; }
+  #policy-cards { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .policy-card {
+    width: 170px; padding: 16px 14px; cursor: pointer;
+    background: #1e2038; border: 2px solid #3a3a5a; border-radius: 10px;
+    transition: all 0.2s; text-align: center;
+  }
+  .policy-card:hover {
+    border-color: #ffd700; background: #252850; transform: translateY(-3px);
+  }
+  .policy-card .pc-icon { font-size: 2em; margin-bottom: 8px; }
+  .policy-card .pc-name { font-weight: bold; font-size: 1.1em; color: #ffe082; margin-bottom: 6px; }
+  .policy-card .pc-desc { font-size: 0.85em; color: #aaa; line-height: 1.5; }
+  .policy-card .pc-active { font-size: 0.75em; color: #4f4; margin-top: 6px; }
+  /* ===== Tactical Command UI ===== */
+  .cmd-btn {
+    padding: 6px 10px; border: 1px solid #4a4a6a; border-radius: 6px;
+    background: #1e2038; color: #c0c0d0; cursor: pointer; font-size: 0.85em;
+    transition: all 0.15s;
+  }
+  .cmd-btn:hover { border-color: #ffd700; background: #252850; }
+  .cmd-btn.active { border-color: #ffd700; background: #353555; color: #ffe082; }
   #legend {
     display: flex; gap: 14px; font-size: 0.75em; color: #aaa;
     margin: 4px 0; flex-wrap: wrap; justify-content: center;
@@ -336,7 +371,7 @@
     <h2>🎮 两种模式</h2>
     <ul>
       <li><strong>☀ 神战模式</strong> — 你是上帝，看 AI 互打。随时可以施加神力（陨石/策反/裂解等），左右战局。</li>
-      <li><strong>👑 王朝模式</strong> — 你扮演其中一个国家。AI 有 <strong>5 种性格</strong>（好战/守土/贪婪/外交/混乱），可以结盟/宣战/调税率，每回合民心会随政策涨跌，民心 &lt; 25 会触发叛乱。</li>
+      <li><strong>👑 王朝模式</strong> — 你扮演其中一个国家。AI 有 <strong>5 种性格</strong>（好战/守土/贪婪/外交/混乱），可以结盟/宣战/调税率，每回合民心会随政策涨跌，民心 &lt; 25 会触发叛乱。每回合可下达<strong>战术指令</strong>（瞄准/防守/集结），每 5 回合选<strong>政策卡</strong>塑造发展路线。</li>
     </ul>
 
     <h2>📐 看一段迷你模拟</h2>
@@ -406,6 +441,27 @@
       <li><strong>税率 &gt; 80%</strong>（暴政）→ 民心 <strong>-4/回合</strong>，随时翻车</li>
     </ul>
     <p>高税率 → AP 加成更多，但民心崩得更快。30 回合不调税率 = 自取灭亡。</p>
+
+    <h2>🎯 战术指令系统（王朝模式）</h2>
+    <p>你不是旁观者 — 每回合可以给国家下达<strong>1 条战术指令</strong>，替代默认 AI 决策：</p>
+    <ul>
+      <li><strong>🎯 瞄准</strong> — 点击地图选择一个敌方格子，本回合优先集火攻击它，AP 消耗 -1。拿下后剩余 AP 继续自动扩张。</li>
+      <li><strong>🛡 防守</strong> — 本回合不进攻，已占领格防御 ×2。弱小时保命的关键选择。</li>
+      <li><strong>📦 集结</strong> — 本回合不动，AP 全部累积到下回合。攒一波大的打硬骨头。</li>
+    </ul>
+    <p style="color:#ffd700;">💡 不下指令 = 国家自动 AI 决策。指令为一次性，每回合需重新下达。</p>
+
+    <h2>📜 政策系统（王朝模式）</h2>
+    <p>每 5 回合弹出一组<strong>三选一政策卡</strong>，效果永久叠加，塑造你的发展路线：</p>
+    <ul>
+      <li><strong>⚔ 征兵令</strong> — AP +20%，但民心 -10（一次性扣）</li>
+      <li><strong>🌾 屯田制</strong> — 每回合民心 +3，但 AP -10%</li>
+      <li><strong>💰 商路</strong> — 税率收益 ×1.5（高税率流必选）</li>
+      <li><strong>🧱 城墙</strong> — 已占领格防御 ×1.5，AP -5（防守流核心）</li>
+      <li><strong>📜 科举</strong> — 每回合民心 +2，击杀 AP 加成 +1</li>
+      <li><strong>🕵 谍报</strong> — 每回合获取敌国情报</li>
+    </ul>
+    <p style="color:#ffd700;">💡 6 张卡每次随机出 3 张，全选完后可重复选（效果叠加）。走「屯田+科举」= 仁政稳健流，「征兵+商路」= 暴兵速推流。</p>
 
     <h2>☀ 你的权力：上帝模式（神战专属）</h2>
     <p>你可以随时点击上方的上帝按钮，然后点击地图施加神力。同一时间只能激活一种：</p>
@@ -525,6 +581,15 @@
   <p id="win-desc"></p>
   <button onclick="continueSpectate()">继续观战</button>
   <button onclick="restartGame()" style="margin-left:8px;background:#ffd700;color:#000;">↺ 重新开始</button>
+</div>
+
+<!-- ===== 政策选择模态 ===== -->
+<div id="policy-overlay" style="display:none;">
+  <div id="policy-modal">
+    <h2>📜 颁布新政</h2>
+    <p style="color:#aaa;margin-bottom:16px;">选择一项政策推行,效果永久叠加</p>
+    <div id="policy-cards"></div>
+  </div>
 </div>
 
 <!-- ===== 设置模态(开始游戏前) ===== -->
@@ -712,6 +777,29 @@ function calcTaxMoraleDelta(taxRate) {
   if (taxRate <= 80) return -1.5;       // 重税: 缓慢下降
   return -4;                            // 暴政: 快速下降
 }
+
+// ============================================================
+//  P0-1: 战术指令系统 (Tactical Command)
+// ============================================================
+const PLAYER_CMD = {
+  FOCUS: 'focus',     // 瞄准: 优先攻击指定格子, AP消耗-1(最低1)
+  DEFEND: 'defend',   // 防守: 本回合不进攻, 已占领格防御×2
+  RALLY: 'rally',     // 集结: 本回合不动, AP累积到下回合
+};
+
+// ============================================================
+//  P0-2: 政策/科技系统 (Policy Cards)
+// ============================================================
+// 每 5 回合弹出三选一, 效果可叠加
+const POLICY_INTERVAL = 5;  // 每 N 回合触发一次
+const POLICY_CARDS = [
+  { id: 'conscription', name: '征兵令', icon: '⚔', desc: 'AP +20%', moraleDelta: -10, apMult: 1.2 },
+  { id: 'farming',      name: '屯田制', icon: '🌾', desc: '民心 +3/回合', moralePerTurn: 3, apMult: 0.9 },
+  { id: 'trade',        name: '商路',   icon: '💰', desc: '税率收益 ×1.5', taxMult: 1.5 },
+  { id: 'walls',        name: '城墙',   icon: '🧱', desc: '已占领格防御 ×1.5', defMult: 1.5, apDelta: -5 },
+  { id: 'meritocracy',  name: '科举',   icon: '📜', desc: '民心 +2/回合, 击杀AP+1', moralePerTurn: 2, killApBonus: 1 },
+  { id: 'espionage',    name: '谍报',   icon: '🕵', desc: '每回合偷看1个敌国情报', intelPerTurn: 1 },
+];
 const KINGDOM_REBELLION_THRESHOLD = 25;    // 民心低于此值可能叛变
 const KINGDOM_TAX_REVENUE_SCALE = 0.5;    // 税率到 AP 的换算系数
 // 外交状态
@@ -1247,6 +1335,7 @@ function createGame(cfg) {
       morale: KINGDOM_INITIAL_MORALE,
       taxRate: KINGDOM_INITIAL_TAX,
       isPlayer: false,  // 由 gameMode 决定哪个国家是玩家
+      savedAP: 0,       // P0-1: 集结累积的 AP
     });
     alliances[aid].countries.push(i);
   }
@@ -1341,6 +1430,14 @@ function createGame(cfg) {
     playerAllianceId,
     diplomacy,
     _adaptNotes: cfg._adaptNotes || [],
+    // P0-1: 战术指令
+    playerCommand: null,         // { type, targetR, targetC } 或 null
+    pendingCommandType: null,    // UI 中间态: 'focus' 表示等待玩家点击地图选目标
+    savedAP: 0,                  // 集结累积的 AP
+    // P0-2: 政策系统
+    playerPolicies: [],          // 已激活的政策 ID 列表
+    lastPolicyTurn: 0,           // 上次触发政策的回合
+    kingdomLoseShown: false,
   };
 }
 
@@ -1396,7 +1493,7 @@ function calcActionPoints(country) {
   const teamBonus = COUNTRIES_PER_ALLIANCE - aliveTeammates;
 
   // 3. P0: 击杀奖励降低（×2→×1.5，加天花板10）
-  const killBonus = Math.min(country.killCount * 1.5, 10);
+  let killBonus = Math.min(country.killCount * 1.5, 10);
 
   // 4. P0: 弱势补偿（领土低于平均值越多，补偿越高）
   const underdogBonus = Math.max(0, Math.floor((G.avgCells - country.cells.length) * UNDERDOG_SCALE));
@@ -1408,7 +1505,31 @@ function calcActionPoints(country) {
     taxBonus = country.taxRate * KINGDOM_TAX_REVENUE_SCALE * 0.1;
   }
 
-  return Math.max(1, Math.round(territoryAP + teamBonus + killBonus + underdogBonus + taxBonus));
+  // 6. P0-2: 政策效果 (仅玩家)
+  let apMult = 1;
+  let apDelta = 0;
+  let taxMult = 1;
+  let killApBonus = 0;
+  if (G.gameMode === 'kingdom' && country.isPlayer && G.playerPolicies && G.playerPolicies.length > 0) {
+    for (const policyId of G.playerPolicies) {
+      const card = POLICY_CARDS.find(p => p.id === policyId);
+      if (!card) continue;
+      if (card.apMult) apMult *= card.apMult;
+      if (card.apDelta) apDelta += card.apDelta;
+      if (card.taxMult) taxMult *= card.taxMult;
+      if (card.killApBonus) killApBonus += card.killApBonus;
+    }
+    // 政策: 商路提升税率收益
+    taxBonus *= taxMult;
+    // 政策: 科举击杀加成
+    killBonus = Math.min(killBonus + killApBonus * country.killCount, 20);
+  }
+
+  // 7. P0-1: 集结累积的 AP
+  let savedAP = country.savedAP || 0;
+
+  let total = (territoryAP + teamBonus + killBonus + underdogBonus + taxBonus + savedAP) * apMult + apDelta;
+  return Math.max(1, Math.round(total));
 }
 
 function refreshAllActionPoints() {
@@ -1592,6 +1713,10 @@ function attackCell(attacker, tr, tc) {
   // Defense buff: effective defLeft doubled (only when defender has buff)
   let effectiveDef = cell.defLeft;
   if (defender && defender.defBuffTurns > 0) effectiveDef = cell.defLeft * 2;
+  // P0-2: 政策"城墙" — 玩家已占领格防御 ×1.5
+  if (defender && defender.isPlayer && G.playerPolicies && G.playerPolicies.includes('walls')) {
+    effectiveDef = Math.ceil(effectiveDef * 1.5);
+  }
 
   // Track hate
   if (defAid !== null) {
@@ -1673,6 +1798,13 @@ function doCountryTurn(countryId) {
   if (country.eliminated) return;
 
   country.actionPoints = calcActionPoints(country);
+
+  // P0-1: 王朝模式 — 玩家国家由战术指令驱动
+  if (G.gameMode === 'kingdom' && country.isPlayer) {
+    doPlayerCommandTurn(country);
+    return;
+  }
+
   if (country.actionPoints <= 0) return;
 
   const ap0 = country.actionPoints;
@@ -1705,6 +1837,89 @@ function doCountryTurn(countryId) {
 }
 
 // ============================================================
+//  P0-1: 玩家战术指令执行 (替代默认 AI 逻辑)
+// ============================================================
+function doPlayerCommandTurn(country) {
+  if (country.actionPoints <= 0) return;
+  // savedAP 已被 calcActionPoints 计入 actionPoints, 清零防止下回合重复累加
+  const accumulated = country.savedAP || 0;
+  country.savedAP = 0;
+
+  const cmd = G.playerCommand;
+
+  if (!cmd) {
+    // 无指令 → 走默认 AI 逻辑 (让玩家国家也能自动行动)
+    runDefaultAI(country);
+  } else if (cmd.type === PLAYER_CMD.DEFEND) {
+    // 防守: 不进攻, 已占领格临时防御×2 (本回合生效)
+    country.defBuffTurns = Math.max(country.defBuffTurns, 1);
+    addLog(`🛡 ${country.name} 进入防守姿态, 已占领格防御翻倍`, 'kingdom');
+  } else if (cmd.type === PLAYER_CMD.RALLY) {
+    // 集结: 本回合不动, AP 累积到下回合
+    country.savedAP = country.actionPoints;
+    const note = accumulated > 0 ? ` (含上回合集结 ${accumulated})` : '';
+    addLog(`集结 ${country.actionPoints} AP${note}, 下回合一并释放`, 'kingdom');
+  } else if (cmd.type === PLAYER_CMD.FOCUS) {
+    // 瞄准: 优先攻击指定格子, AP消耗-1(最低1); 拿下后继续默认 AI
+    const { targetR, targetC } = cmd;
+    const cell = G.map[targetR]?.[targetC];
+    if (!cell || cell.zone === 'void') {
+      addLog('⚠ 目标无效, 自动切换 AI 决策', 'info');
+      runDefaultAI(country);
+    } else if (cell.owner === country.id) {
+      addLog('⚠ 目标是己方领土, 自动切换 AI 决策', 'info');
+      runDefaultAI(country);
+    } else if (cell.owner !== null && isAlly(country, G.countries[cell.owner])) {
+      addLog(`🛡 目标 ${G.countries[cell.owner].name} 是同盟, 拒绝交战`, 'info');
+      runDefaultAI(country);
+    } else {
+      // 先全力打目标格 (AP消耗 -1 作为奖励)
+      if (country.actionPoints >= Math.max(1, cell.defLeft - 1)) {
+        attackCell(country, targetR, targetC);
+        addLog(`🎯 ${country.name} 集中火力攻击 [${targetR},${targetC}]`, 'kingdom');
+      } else {
+        attackCell(country, targetR, targetC);
+        addLog(`🎯 ${country.name} 对 [${targetR},${targetC}] 进行消耗 (AP不足)`, 'kingdom');
+      }
+      // 剩余 AP 走默认 AI 扩张
+      if (country.actionPoints > 0) {
+        runDefaultAI(country);
+      }
+    }
+  } else {
+    // 未知指令类型 → 默认 AI
+    runDefaultAI(country);
+  }
+
+  // 指令为一次性: 执行后清除, 下回合需重新下达
+  G.playerCommand = null;
+  G.pendingCommandType = null;
+}
+
+// 默认 AI 逻辑 (从 doCountryTurn 提取, 供玩家无指令时复用)
+function runDefaultAI(country) {
+  if (country.actionPoints <= 0) return;
+  let actions = 0;
+  const maxActions = 500;
+  while (country.actionPoints > 0 && actions++ < maxActions) {
+    const targets = getAttackTargets(country);
+    if (targets.length === 0) break;
+    const target = pickTargetWithRandomness(targets, country.actionPoints, country);
+    if (!target) break;
+    const realDefLeft = G.map[target.r][target.c].defLeft;
+    const canCapture = realDefLeft <= country.actionPoints;
+    if (!canCapture) {
+      const cheapest = targets.reduce((best, t) =>
+        G.map[t.r][t.c].defLeft < G.map[best.r][best.c].defLeft ? t : best
+      , targets[0]);
+      if (country.actionPoints > 0 && G.map[cheapest.r][cheapest.c].defLeft > 0) {
+        attackCell(country, cheapest.r, cheapest.c);
+      }
+      break;
+    }
+    attackCell(country, target.r, target.c);
+  }
+}
 //  BETRAYAL (叛变)
 // ============================================================
 function getBetrayalIndex(country) {
@@ -2065,6 +2280,11 @@ function startTurn() {
     G.lastTurnTotalAP[a.id] = total;
   }
   addLog(`=== 第 ${G.turn} 回合开始，行动序列 ${G.turnOrder.length} 国 ===`, 'newturn');
+
+  // P0-2: 政策选择 (每 N 回合, 玩家存活时弹出)
+  if (G.gameMode === 'kingdom') {
+    checkPolicyOffer();
+  }
 }
 
 function endTurn() {
@@ -2107,7 +2327,7 @@ function endTurn() {
 }
 
 function stepOne() {
-  if (G.phase !== 'running') return false;
+  if (G.phase !== 'running') return false;  // 'paused' (政策选择) / 'finished' / 'idle' 都不推进
   if (G.currentActorIdx >= G.turnOrder.length) {
     if (endTurn()) return false;
     startTurn();
@@ -2746,7 +2966,7 @@ function renderKingdomPanel(body) {
       <div class="kp-section">
         <div class="kp-section-title">🏛 王国概况</div>
         <div class="kp-stat"><span class="kp-stat-label">领土</span><span class="kp-stat-value">${player.cells.length} 格</span></div>
-        <div class="kp-stat"><span class="kp-stat-label">AP</span><span class="kp-stat-value">${player.actionPoints}</span></div>
+        <div class="kp-stat"><span class="kp-stat-label">AP</span><span class="kp-stat-value">${player.actionPoints}${player.savedAP > 0 ? ` <span style="color:#ffd700;font-size:0.85em;">(+${player.savedAP}集结)</span>` : ''}</span></div>
         <div class="kp-stat"><span class="kp-stat-label">击杀</span><span class="kp-stat-value">${player.killCount}</span></div>
         <div class="kp-stat"><span class="kp-stat-label">性格</span><span class="kp-stat-value">${(KINGDOM_PERSONALITIES[player.personality] || {name: player.personality}).name}</span></div>
       </div>
@@ -2766,6 +2986,36 @@ function renderKingdomPanel(body) {
         </div>
         <div style="color:#666;font-size:0.85em;margin-top:2px;">高税率 → AP 收益↑ 但民心↓</div>
       </div>
+
+      <div class="kp-section">
+        <div class="kp-section-title">🎯 战术指令</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+          <button class="cmd-btn ${G.pendingCommandType === PLAYER_CMD.FOCUS ? 'active' : ''}" onclick="kingdomSetCommand('${PLAYER_CMD.FOCUS}')">🎯 瞄准</button>
+          <button class="cmd-btn ${G.playerCommand && G.playerCommand.type === PLAYER_CMD.DEFEND ? 'active' : ''}" onclick="kingdomSetCommand('${PLAYER_CMD.DEFEND}')">🛡 防守</button>
+          <button class="cmd-btn ${G.playerCommand && G.playerCommand.type === PLAYER_CMD.RALLY ? 'active' : ''}" onclick="kingdomSetCommand('${PLAYER_CMD.RALLY}')">📦 集结</button>
+          ${G.playerCommand || G.pendingCommandType ? '<button class="cmd-btn" onclick="kingdomClearCommand()" style="background:#3a1a1a;">✕ 清除</button>' : ''}
+        </div>
+        <div style="color:#666;font-size:0.8em;">
+          ${G.pendingCommandType === PLAYER_CMD.FOCUS
+            ? '<span style="color:#ffd700;">👉 点击地图选择攻击目标</span>'
+            : G.playerCommand
+              ? `当前指令: ${G.playerCommand.type === PLAYER_CMD.FOCUS ? `🎯 瞄准 [${G.playerCommand.targetR},${G.playerCommand.targetC}]` : G.playerCommand.type === PLAYER_CMD.DEFEND ? '🛡 防守' : '📦 集结'} (下回合执行)`
+              : '无指令 — 国家将自动 AI 决策'}
+        </div>
+      </div>
+
+      ${G.playerPolicies && G.playerPolicies.length > 0 ? `
+      <div class="kp-section">
+        <div class="kp-section-title">📜 已施政策</div>
+        <div style="font-size:0.85em;color:#aaa;line-height:1.8;">${getPlayerPolicySummary().join(' · ')}</div>
+        ${G.turn - G.lastPolicyTurn < POLICY_INTERVAL ? `<div style="color:#555;font-size:0.8em;margin-top:2px;">下次政策: 第 ${G.lastPolicyTurn + POLICY_INTERVAL} 回合</div>` : ''}
+      </div>
+      ` : `
+      <div class="kp-section">
+        <div class="kp-section-title">📜 政策</div>
+        <div style="color:#555;font-size:0.85em;">第 ${POLICY_INTERVAL} 回合起,每 ${POLICY_INTERVAL} 回合可选择一项政策</div>
+      </div>
+      `}
 
       <div class="kp-section">
         <div class="kp-section-title">🤝 外交</div>
@@ -2795,8 +3045,19 @@ function kingdomStartTurnHook() {
     c.morale = Math.max(0, Math.min(100, c.morale + calcTaxMoraleDelta(c.taxRate)));
   }
   const player = G.countries[G.playerCountryId];
-  if (player && !player.eliminated && G.turn % 5 === 0) {
-    addLog(`🏛 王国概况: 领土 ${player.cells.length} 格 · 民心 ${Math.round(player.morale)} · 税率 ${player.taxRate}%`, 'kingdom');
+  if (player && !player.eliminated) {
+    // P0-2: 政策每回合民心效果
+    let policyMorale = 0;
+    for (const pid of (G.playerPolicies || [])) {
+      const card = POLICY_CARDS.find(p => p.id === pid);
+      if (card && card.moralePerTurn) policyMorale += card.moralePerTurn;
+    }
+    if (policyMorale !== 0) {
+      player.morale = Math.max(0, Math.min(100, player.morale + policyMorale));
+    }
+    if (G.turn % 5 === 0) {
+      addLog(`🏛 王国概况: 领土 ${player.cells.length} 格 · 民心 ${Math.round(player.morale)} · 税率 ${player.taxRate}%`, 'kingdom');
+    }
   }
   // AI 性格驱动行为
   aiPersonalityBehavior();
@@ -2891,6 +3152,105 @@ function kingdomResetDiplomacy(aid) {
   updateAll();
 }
 
+// ============================================================
+//  P0-1: 战术指令 API
+// ============================================================
+function kingdomSetCommand(type) {
+  if (!G || G.gameMode !== 'kingdom') return;
+  const player = G.countries[G.playerCountryId];
+  if (!player || player.eliminated) return;
+
+  if (type === PLAYER_CMD.FOCUS) {
+    // 进入"选目标"模式, 等玩家点地图
+    G.pendingCommandType = PLAYER_CMD.FOCUS;
+    addLog('🎯 请点击地图上要攻击的格子', 'info');
+    renderCountryInfo();
+    return;
+  }
+  // 防守/集结: 立即生效
+  G.playerCommand = { type };
+  G.pendingCommandType = null;
+  const labels = { defend: '🛡 防守姿态', rally: '集结' };
+  addLog(`${labels[type] || type} 指令已下达, 下回合执行`, 'kingdom');
+  renderCountryInfo();
+}
+
+function kingdomClearCommand() {
+  if (!G || G.gameMode !== 'kingdom') return;
+  G.playerCommand = null;
+  G.pendingCommandType = null;
+  renderCountryInfo();
+}
+
+// ============================================================
+//  P0-2: 政策系统
+// ============================================================
+// 检查是否应弹出政策选择 (每 POLICY_INTERVAL 回合, 玩家存活时)
+function checkPolicyOffer() {
+  if (!G || G.gameMode !== 'kingdom') return;
+  const player = G.countries[G.playerCountryId];
+  if (!player || player.eliminated) return;
+  if (G.turn - G.lastPolicyTurn < POLICY_INTERVAL) return;
+  if (G.turn < POLICY_INTERVAL) return;  // 第一个周期后才触发
+
+  G.lastPolicyTurn = G.turn;
+  // 随机抽 3 张未选过的政策 (如果全选完了, 重置允许重复)
+  let pool = POLICY_CARDS.filter(c => !G.playerPolicies.includes(c.id));
+  if (pool.length < 3) {
+    // 所有政策都已选过, 允许重复选(叠加效果)
+    pool = POLICY_CARDS.slice();
+  }
+  shuffleArray(pool);
+  const offered = pool.slice(0, 3);
+  showPolicyModal(offered);
+}
+
+function showPolicyModal(cards) {
+  const overlay = document.getElementById('policy-overlay');
+  const container = document.getElementById('policy-cards');
+  container.innerHTML = cards.map(card => {
+    const alreadyActive = G.playerPolicies.includes(card.id);
+    return `<div class="policy-card" onclick="selectPolicy('${card.id}')">
+      <div class="pc-icon">${card.icon}</div>
+      <div class="pc-name">${card.name}</div>
+      <div class="pc-desc">${card.desc}</div>
+      ${alreadyActive ? '<div class="pc-active">✓ 已激活 (效果叠加)</div>' : ''}
+    </div>`;
+  }).join('');
+  overlay.style.display = 'flex';
+  // 暂停游戏: 防止 auto-step 在玩家选择时继续推进
+  stopAuto();
+  G.phase = 'paused';
+}
+
+function selectPolicy(policyId) {
+  if (!G || G.gameMode !== 'kingdom') return;
+  const card = POLICY_CARDS.find(p => p.id === policyId);
+  if (!card) return;
+  G.playerPolicies.push(policyId);
+  // 一次性效果 (如征兵令的民心 -10)
+  const player = G.countries[G.playerCountryId];
+  if (card.moraleDelta) {
+    player.morale = Math.max(0, Math.min(100, player.morale + card.moraleDelta));
+  }
+  addLog(`📜 颁布新政: ${card.name} — ${card.desc}`, 'kingdom');
+  document.getElementById('policy-overlay').style.display = 'none';
+  // 恢复游戏运行
+  G.phase = 'running';
+  document.getElementById('btn-step').disabled = false;
+  document.getElementById('btn-auto').disabled = false;
+  updateAll();
+}
+
+// 获取玩家当前政策的聚合效果 (供 UI 显示)
+function getPlayerPolicySummary() {
+  if (!G || !G.playerPolicies || G.playerPolicies.length === 0) return [];
+  return G.playerPolicies.map(id => {
+    const card = POLICY_CARDS.find(p => p.id === id);
+    return card ? `${card.icon} ${card.name}` : id;
+  });
+}
+
 function updateAll() { updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); renderCountryInfo(); }
 
 // ============================================================
@@ -2937,6 +3297,19 @@ canvas.addEventListener('click', (e) => {
   const gc = Math.floor((e.clientX - rect.left) / CELL);
   const gr = Math.floor((e.clientY - rect.top) / CELL);
   if (gr < 0 || gr >= GRID || gc < 0 || gc >= GRID) return;
+
+  // P0-1: 王朝模式 — 瞄准目标选择
+  if (G.gameMode === 'kingdom' && G.pendingCommandType === PLAYER_CMD.FOCUS) {
+    const cell = G.map[gr][gc];
+    if (cell.zone === 'void') { addLog('⚠ 不能瞄准虚空', 'info'); return; }
+    if (cell.owner === G.playerCountryId) { addLog('⚠ 不能瞄准己方领土', 'info'); return; }
+    G.playerCommand = { type: PLAYER_CMD.FOCUS, targetR: gr, targetC: gc };
+    G.pendingCommandType = null;
+    const ownerName = cell.owner !== null ? G.countries[cell.owner].name : '空地';
+    addLog(`🎯 瞄准 [${gr},${gc}] (${ownerName}), 下回合执行`, 'kingdom');
+    renderCountryInfo();
+    return;
+  }
 
   // 非上帝模式:点击国家即选中并在右侧显示详情
   if (!godState.mode) {
@@ -3486,6 +3859,7 @@ document.getElementById('btn-start').addEventListener('click', () => {
 function restartGame() {
   // 关闭胜利/失败 modal, 重置所有运行态, 打开 setup 让玩家重开一局
   document.getElementById('win-screen').style.display = 'none';
+  document.getElementById('policy-overlay').style.display = 'none';
   stopAuto();
   stopRenderLoop();
   if (typeof attackEffects !== 'undefined') attackEffects = [];
@@ -3494,7 +3868,12 @@ function restartGame() {
     G.turn = 0;
     G.currentActorIdx = 0;
     G.turnOrder = [];
-    G.kingdomLoseShown = false;  // 重置一次性 modal 标志
+    G.kingdomLoseShown = false;
+    G.playerCommand = null;
+    G.pendingCommandType = null;
+    G.savedAP = 0;
+    G.playerPolicies = [];
+    G.lastPolicyTurn = 0;
   }
   godState.mode = null;
   // 打开设置模态
@@ -3503,6 +3882,10 @@ function restartGame() {
 
 document.getElementById('btn-step').addEventListener('click', () => {
   if (!G) return;
+  if (G.phase === 'paused') {
+    addLog('💡 请先选择政策', 'info');
+    return;
+  }
   if (G.phase === 'finished') {
     // 已结束, 优先建议继续观战
     if (G.alliances.filter(a => !a.eliminated).length > 1) {

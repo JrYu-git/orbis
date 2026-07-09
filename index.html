@@ -1115,6 +1115,10 @@ function applySavedGameState(saveData) {
     G.playerAllianceId = G.countries[G.playerCountryId].allianceId;
   }
   G.fogOfWar = G.gameMode === 'kingdom' && !!G.fogOfWar;
+  if (G.gameMode === 'kingdom') {
+    godState.mode = null;
+    resetGodButtons();
+  }
 
   if ($('speed-slider')) $('speed-slider').value = autoInterval;
   if ($('speed-val')) $('speed-val').textContent = autoInterval;
@@ -1215,6 +1219,13 @@ function handleSaveFileSelected(e) {
 function resetGodButtons() {
   ['btn-atk-buff', 'btn-def-buff', 'btn-meteor', 'btn-betray', 'btn-split', 'btn-revolt'].forEach((id) => {
     $(id).style.outline = '';
+  });
+}
+
+function setGodPowerButtonsDisabled(disabled) {
+  ['btn-atk-buff', 'btn-def-buff', 'btn-meteor', 'btn-betray', 'btn-split', 'btn-revolt'].forEach((id) => {
+    const btn = $(id);
+    if (btn) btn.disabled = disabled;
   });
 }
 
@@ -3935,12 +3946,20 @@ let godState = { mode: null, meteorRadius: 1, buffTurns: GOD_BUFF_DEFAULT_TURNS 
 
 function updateGodPanel() {
   const info = document.getElementById('god-info');
-  if (!G) { info.innerHTML = '<i>等待游戏开始...</i>'; return; }
+  if (!G) {
+    setGodPowerButtonsDisabled(true);
+    info.innerHTML = '<i>等待游戏开始...</i>';
+    return;
+  }
   // 王朝模式: 上帝之力不可用
   if (G.gameMode === 'kingdom') {
+    godState.mode = null;
+    resetGodButtons();
+    setGodPowerButtonsDisabled(true);
     info.innerHTML = '<i style="color:#888;">王朝模式下上帝之力不可用 — 你只是国王,不是神</i>';
     return;
   }
+  setGodPowerButtonsDisabled(false);
   let html = '';
   const buffs = G.countries.filter(c => c.atkBuffTurns > 0 || c.defBuffTurns > 0);
   if (buffs.length > 0) {
@@ -4418,7 +4437,7 @@ function updateSetupSummary() {
         lines.push(`✓ 王朝+随机地图: 虚空密度 ${voidPct}% 在安全范围内 (5-25%)`);
       }
     }
-    lines.push(`🛡 王朝模式: 玩家起始位优先 core/mid 核心区(高防好守),AI 从外圈开始`);
+    lines.push(`🛡 王朝模式: 玩家与 AI 均从外圈起步,向中圈/核心推进`);
   }
   summary.innerHTML = lines.join('<br>');
   // 同步 radio 选中样式
@@ -4563,6 +4582,14 @@ function drawBlankMap() {
 }
 
 function setGodMode(mode) {
+  if (!G) return;
+  if (G && G.gameMode === 'kingdom') {
+    godState.mode = null;
+    resetGodButtons();
+    addLog('⚠ 王朝模式下不能使用上帝之力', 'info');
+    updateGodPanel();
+    return;
+  }
   const nextMode = godState.mode === mode ? null : mode;
   godState.mode = nextMode;
   const buttons = {
@@ -4677,6 +4704,7 @@ $('btn-reset').addEventListener('click', () => {
   setDisplay('setup-overlay', 'none');  // 关闭 setup 模态(若开着)
   godState.mode = null;
   resetGodButtons();
+  setGodPowerButtonsDisabled(true);
   G = null;
   selectedCountryId = null;
   const ciBody = $('country-info-body');

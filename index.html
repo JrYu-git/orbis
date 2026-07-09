@@ -12,72 +12,101 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    min-height: 100vh;
-    padding: 10px;
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    padding: 8px 10px;
   }
   h1 {
-    font-size: 1.8em;
+    flex: 0 0 auto;
+    font-size: clamp(1.1rem, 2.2vh, 1.8rem);
     color: #ffd700;
     text-shadow: 0 0 20px #ffd70080;
-    margin: 10px 0;
+    margin: 0 0 6px;
     letter-spacing: 3px;
   }
   #main-container {
-    display: flex;
-    gap: 14px;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(360px, 1fr) minmax(330px, 430px);
+    gap: 10px;
     width: 100%;
     max-width: 1400px;
-    align-items: flex-start;
+    align-items: stretch;
   }
   #map-area {
-    flex: 0 0 auto;
+    min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
   }
-  #map-wrapper { position: relative; }
+  #map-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
   canvas#mapCanvas {
     border: 2px solid #444;
     display: block;
     cursor: pointer;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
   }
   #sidebar {
-    flex: 1 1 340px;
-    display: flex;
-    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    display: grid;
+    grid-template-rows: minmax(58px, 0.52fr) minmax(74px, 0.76fr) minmax(140px, 1.2fr) minmax(104px, 0.86fr) minmax(88px, 0.74fr) minmax(150px, 1.28fr);
     gap: 6px;
-    min-width: 320px;
-    max-height: 820px;
-    overflow-y: auto;
+    overflow: hidden;
   }
-  #sidebar::-webkit-scrollbar { width: 6px; }
-  #sidebar::-webkit-scrollbar-track { background: #0a0a1a; }
-  #sidebar::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
   .panel {
     background: #12122a;
     border: 1px solid #2a2a5a;
     border-radius: 8px;
-    padding: 6px 10px;
+    padding: 5px 8px;
     overflow: hidden;
-    flex-shrink: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
-  #panel-status { height: auto; flex-shrink: 0; }
-  #panel-log { height: auto; max-height: 140px; display: flex; flex-direction: column; flex-shrink: 0; }
-  #panel-rank { height: auto; display: flex; flex-direction: column; flex-shrink: 0; }
-  #rank-body { display: flex; gap: 6px; min-height: 0; align-items: flex-start; }
-  #rank-left { flex: 0 0 130px; display: flex; flex-direction: column; align-items: center; }
+  #panel-status, #panel-log, #panel-rank, #panel-god, #panel-alliance-list, #panel-country-info {
+    flex-shrink: 1;
+  }
+  #panel-log, #panel-rank, #panel-god, #panel-alliance-list, #panel-country-info { min-height: 0; }
+  #rank-body { flex: 1 1 auto; display: flex; gap: 6px; min-height: 0; align-items: flex-start; overflow: hidden; }
+  #rank-left { flex: 0 0 118px; min-height: 0; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
   #rank-right { flex: 1 1 auto; min-width: 0; }
-  #country-grid { display: grid; grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(10, 15px); gap: 1px; font-size: 9px; line-height: 1; }
-  .cg-cell { width: 15px; height: 15px; display: flex; align-items: center; justify-content: center; border-radius: 1px; color: #fff; font-weight: bold; text-shadow: 0 0 2px #000; overflow: hidden; }
+  #country-grid { display: grid; grid-template-columns: repeat(10, 14px); grid-template-rows: repeat(10, 14px); gap: 1px; font-size: 8px; line-height: 1; }
+  .cg-cell { width: 14px; height: 14px; display: flex; align-items: center; justify-content: center; border-radius: 1px; color: #fff; font-weight: bold; text-shadow: 0 0 2px #000; overflow: hidden; }
   .cg-dead { opacity: 0.2; }
-  #pie-legend { line-height: 1.5; font-size: 8px; flex-shrink: 0; width: 100%; }
-  #panel-god  { flex: 0 0 auto; min-height: 100px; display: flex; flex-direction: column; }
-  #god-info { flex: 1; }
-  #panel-alliance-list { flex-shrink: 0; display: flex; flex-direction: column; }
+  #pie-canvas { width: 90px; height: 90px; }
+  #pie-legend { line-height: 1.25; font-size: 8px; flex-shrink: 1; width: 100%; overflow: hidden; }
+  #turn-info { min-height: 0; overflow: auto; }
+  #god-info { flex: 1 1 auto; min-height: 0; overflow: auto; line-height: 1.45 !important; }
+  #panel-alliance-list { display: flex; flex-direction: column; }
   #panel-alliance-list h3 { flex-shrink: 0; }
-  #panel-country-info { flex-shrink: 0; display: flex; flex-direction: column; }
+  #panel-country-info { display: flex; flex-direction: column; }
   #panel-country-info h3 { flex-shrink: 0; }
-  #country-info-body { line-height: 1.7; }
+  #country-info-body { flex: 1 1 auto; min-height: 0; line-height: 1.5 !important; overflow: auto; }
+  #alliance-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;
+    overflow: auto !important;
+    line-height: 1.35 !important;
+  }
   .ci-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid #1a1a2a; }
   .ci-label { color: #888; }
   .ci-value { color: #e0e0e0; font-weight: bold; }
@@ -109,15 +138,17 @@
   .kp-neutral { color: #888; }
   .panel h3 {
     color: #7eb8ff;
-    font-size: 0.85em;
-    margin-bottom: 4px;
+    font-size: 0.8em;
+    margin-bottom: 3px;
     border-bottom: 1px solid #2a2a5a;
-    padding-bottom: 3px;
+    padding-bottom: 2px;
+    flex: 0 0 auto;
   }
   #turn-info { font-size: 0.82em; line-height: 1.5; }
   #turn-info span { color: #ffd700; font-weight: bold; }
   #log-box {
-    font-size: 0.75em; line-height: 1.4; color: #b0b0c0;
+    flex: 1 1 auto; min-height: 0; overflow: auto;
+    font-size: 0.75em; line-height: 1.35; color: #b0b0c0;
   }
   #log-box::-webkit-scrollbar { width: 5px; }
   #log-box::-webkit-scrollbar-track { background: #0a0a1a; }
@@ -203,12 +234,16 @@
   #btn-setup-confirm { background: #2a7a2a; color: #fff; }
   #btn-setup-cancel  { background: #444; color: #ccc; }
   #btn-area {
+    flex: 0 0 auto;
     display: flex; flex-wrap: wrap; gap: 8px;
-    margin: 10px 0;
+    margin: 0 0 5px;
+    max-width: 1400px;
+    width: 100%;
+    justify-content: center;
   }
   button {
-    padding: 8px 18px; border: none; border-radius: 6px;
-    font-size: 0.9em; cursor: pointer; font-weight: bold;
+    padding: 6px 12px; border: none; border-radius: 6px;
+    font-size: 0.84em; cursor: pointer; font-weight: bold;
     transition: all 0.15s;
   }
   button:hover { filter: brightness(1.2); transform: translateY(-1px); }
@@ -278,11 +313,36 @@
   .cmd-btn:hover { border-color: #ffd700; background: #252850; }
   .cmd-btn.active { border-color: #ffd700; background: #353555; color: #ffe082; }
   #legend {
+    flex: 0 0 auto;
     display: flex; gap: 14px; font-size: 0.75em; color: #aaa;
-    margin: 4px 0; flex-wrap: wrap; justify-content: center;
+    margin: 0 0 5px; flex-wrap: wrap; justify-content: center;
   }
   .legend-item { display: flex; align-items: center; gap: 4px; }
   .legend-sq { width: 12px; height: 12px; border-radius: 2px; }
+  @media (max-height: 760px) {
+    body { padding: 6px 8px; }
+    h1 { margin-bottom: 4px; letter-spacing: 2px; }
+    #btn-area { gap: 5px; margin-bottom: 4px; }
+    button { padding: 5px 9px; font-size: 0.78em; }
+    #legend { font-size: 0.68em; margin-bottom: 4px; }
+    .panel { padding: 4px 7px; }
+    .panel h3 { font-size: 0.76em; margin-bottom: 2px; }
+    #sidebar {
+      grid-template-rows: minmax(48px, 0.46fr) minmax(62px, 0.66fr) minmax(118px, 1.02fr) minmax(86px, 0.74fr) minmax(72px, 0.62fr) minmax(120px, 1.06fr);
+    }
+    #country-grid { grid-template-columns: repeat(10, 12px); grid-template-rows: repeat(10, 12px); }
+    .cg-cell { width: 12px; height: 12px; font-size: 7px; }
+    #pie-canvas { width: 76px; height: 76px; }
+    .kingdom-panel { font-size: 0.74em; line-height: 1.35; }
+    .kp-section { margin-top: 4px; padding-top: 3px; }
+  }
+  @media (max-width: 980px) {
+    #main-container {
+      grid-template-columns: minmax(280px, 1fr) minmax(280px, 360px);
+      gap: 8px;
+    }
+    #sidebar { grid-template-rows: minmax(46px, 0.44fr) minmax(58px, 0.58fr) minmax(106px, 0.9fr) minmax(76px, 0.64fr) minmax(64px, 0.54fr) minmax(108px, 0.92fr); }
+  }
   /* ===== 开场说明 ===== */
   #intro-screen {
     position: fixed; inset: 0;
@@ -2731,6 +2791,18 @@ function continueSpectate() {
 const canvas = document.getElementById('mapCanvas');
 const ctx = canvas.getContext('2d');
 
+function getCanvasGridPosition(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  const x = (e.clientX - rect.left) * scaleX;
+  const y = (e.clientY - rect.top) * scaleY;
+  return {
+    r: Math.floor(y / CELL),
+    c: Math.floor(x / CELL),
+  };
+}
+
 // ============================================================
 //  BATTLE ANIMATION SYSTEM
 // ============================================================
@@ -3441,7 +3513,10 @@ function aiTryProposeAlly(country) {
   });
   if (candidates.length === 0) return;
   // 优先结盟比自己弱的 (贪心外交)
-  const target = candidates.sort((a, b) => a.cells.length - b.cells.length)[0];
+  const allianceCells = (a) => a.countries
+    .filter(cid => !G.countries[cid].eliminated)
+    .reduce((sum, cid) => sum + G.countries[cid].cells.length, 0);
+  const target = candidates.sort((a, b) => allianceCells(a) - allianceCells(b))[0];
   if (!target) return;
   G.diplomacy[myAlliId][target.id] = DIPLOMACY_ALLY;
   G.diplomacy[target.id][myAlliId] = DIPLOMACY_ALLY;
@@ -3621,9 +3696,7 @@ function updateGodPanel() {
 
 canvas.addEventListener('click', (e) => {
   if (!G || G.phase === 'ready' || G.phase === 'finished') return;
-  const rect = canvas.getBoundingClientRect();
-  const gc = Math.floor((e.clientX - rect.left) / CELL);
-  const gr = Math.floor((e.clientY - rect.top) / CELL);
+  const { r: gr, c: gc } = getCanvasGridPosition(e);
   if (gr < 0 || gr >= GRID || gc < 0 || gc >= GRID) return;
 
   // P0-1: 王朝模式 — 瞄准目标选择
@@ -3899,9 +3972,7 @@ canvas.addEventListener('click', (e) => {
 // ============================================================
 canvas.addEventListener('mousemove', (e) => {
   if (!G) return;
-  const rect = canvas.getBoundingClientRect();
-  const c = Math.floor((e.clientX - rect.left) / CELL);
-  const r = Math.floor((e.clientY - rect.top) / CELL);
+  const { r, c } = getCanvasGridPosition(e);
   if (r < 0 || r >= GRID || c < 0 || c >= GRID) {
     document.getElementById('tooltip').style.display = 'none';
     return;

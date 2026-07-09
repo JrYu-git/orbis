@@ -29,13 +29,16 @@
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(360px, 1fr) minmax(330px, 430px);
-    gap: 10px;
+    grid-template-columns: minmax(250px, 320px) minmax(360px, 1fr) minmax(280px, 360px);
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    gap: 8px 10px;
     width: 100%;
     max-width: 1400px;
     align-items: stretch;
   }
   #map-area {
+    grid-column: 2;
+    grid-row: 1 / 4;
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -63,13 +66,7 @@
     object-fit: contain;
   }
   #sidebar {
-    min-width: 0;
-    min-height: 0;
-    height: 100%;
-    display: grid;
-    grid-template-rows: minmax(58px, 0.52fr) minmax(74px, 0.76fr) minmax(140px, 1.2fr) minmax(104px, 0.86fr) minmax(88px, 0.74fr) minmax(150px, 1.28fr);
-    gap: 6px;
-    overflow: hidden;
+    display: contents;
   }
   .panel {
     background: #12122a;
@@ -84,6 +81,12 @@
   #panel-status, #panel-log, #panel-rank, #panel-god, #panel-alliance-list, #panel-country-info {
     flex-shrink: 1;
   }
+  #panel-status { grid-column: 1; grid-row: 1; }
+  #panel-log { grid-column: 1; grid-row: 2; }
+  #panel-rank { grid-column: 1; grid-row: 3; }
+  #panel-god { grid-column: 3; grid-row: 1; }
+  #panel-alliance-list { grid-column: 3; grid-row: 2; }
+  #panel-country-info { grid-column: 3; grid-row: 3; }
   #panel-log, #panel-rank, #panel-god, #panel-alliance-list, #panel-country-info { min-height: 0; }
   #rank-body { flex: 1 1 auto; display: flex; gap: 6px; min-height: 0; align-items: flex-start; overflow: hidden; }
   #rank-left { flex: 0 0 118px; min-height: 0; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
@@ -327,9 +330,6 @@
     #legend { font-size: 0.68em; margin-bottom: 4px; }
     .panel { padding: 4px 7px; }
     .panel h3 { font-size: 0.76em; margin-bottom: 2px; }
-    #sidebar {
-      grid-template-rows: minmax(48px, 0.46fr) minmax(62px, 0.66fr) minmax(118px, 1.02fr) minmax(86px, 0.74fr) minmax(72px, 0.62fr) minmax(120px, 1.06fr);
-    }
     #country-grid { grid-template-columns: repeat(10, 12px); grid-template-rows: repeat(10, 12px); }
     .cg-cell { width: 12px; height: 12px; font-size: 7px; }
     #pie-canvas { width: 76px; height: 76px; }
@@ -338,10 +338,10 @@
   }
   @media (max-width: 980px) {
     #main-container {
-      grid-template-columns: minmax(280px, 1fr) minmax(280px, 360px);
+      grid-template-columns: minmax(210px, 260px) minmax(300px, 1fr) minmax(230px, 290px);
       gap: 8px;
     }
-    #sidebar { grid-template-rows: minmax(46px, 0.44fr) minmax(58px, 0.58fr) minmax(106px, 0.9fr) minmax(76px, 0.64fr) minmax(64px, 0.54fr) minmax(108px, 0.92fr); }
+    button { padding-left: 8px; padding-right: 8px; }
   }
   /* ===== 开场说明 ===== */
   #intro-screen {

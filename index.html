@@ -1847,6 +1847,7 @@ function createGame(cfg) {
     savedAP: 0,                  // 集结累积的 AP
     // P0-2: 政策系统
     playerPolicies: [],          // 已激活的政策 ID 列表
+    playerIntelReports: [],      // 谍报政策生成的近期情报
     lastPolicyTurn: 0,           // 上次触发政策的回合
     kingdomLoseShown: false,
   };
@@ -3314,6 +3315,8 @@ function renderKingdomPanel(body) {
     const dipState = G.diplomacy[G.playerAllianceId][c.allianceId];
     const dipName = dipState === DIPLOMACY_ALLY ? '同盟' : dipState === DIPLOMACY_ENEMY ? '敌对' : '中立';
     const dipClass = dipState === DIPLOMACY_ALLY ? 'kp-ally' : dipState === DIPLOMACY_ENEMY ? 'kp-enemy' : 'kp-neutral';
+    const intelLevel = getEspionageLevel();
+    const intel = intelLevel > 0 ? getCountryIntel(c) : null;
     body.innerHTML = `
       <div class="kingdom-panel">
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
@@ -3324,6 +3327,21 @@ function renderKingdomPanel(body) {
         <div class="kp-stat"><span class="kp-stat-label">性格</span><span class="kp-stat-value">${(KINGDOM_PERSONALITIES[c.personality] || {name: c.personality}).name}</span></div>
         <div class="kp-stat"><span class="kp-stat-label">领土</span><span class="kp-stat-value">${c.cells.length} 格</span></div>
         <div class="kp-stat"><span class="kp-stat-label">击杀</span><span class="kp-stat-value">${c.killCount}</span></div>
+        ${intel ? `
+        <div class="kp-section">
+          <div class="kp-section-title">🕵 谍报详情</div>
+          <div class="kp-stat"><span class="kp-stat-label">AP / 威胁</span><span class="kp-stat-value">${intel.ap} · ${intel.threat}</span></div>
+          <div class="kp-stat"><span class="kp-stat-label">民心 / 税率</span><span class="kp-stat-value">${intel.morale} / ${intel.taxRate}%</span></div>
+          <div class="kp-stat"><span class="kp-stat-label">防御完整度</span><span class="kp-stat-value">${intel.defPct}%</span></div>
+          <div class="kp-stat"><span class="kp-stat-label">接壤压力</span><span class="kp-stat-value">${intel.neighborEnemies} 敌国</span></div>
+          <div style="color:#888;font-size:0.85em;margin-top:3px;">${intel.advice}</div>
+        </div>
+        ` : `
+        <div class="kp-section">
+          <div class="kp-section-title">🕵 谍报</div>
+          <div style="color:#666;font-size:0.85em;">颁布“谍报”政策后可查看 AP、民心、税率、防御和威胁评级。</div>
+        </div>
+        `}
         <div class="kp-section">
           <div class="kp-section-title">🎭 外交操作</div>
           <div class="kp-controls">
@@ -3424,6 +3442,15 @@ function renderKingdomPanel(body) {
         <div class="kp-stat"><span class="kp-neutral">● 中立</span><span class="kp-stat-value">${neutralCount}</span></div>
         <div style="color:#666;font-size:0.85em;margin-top:4px;">点击地图上其他国家格子,可发起结盟/宣战</div>
       </div>
+
+      ${getEspionageLevel() > 0 ? `
+      <div class="kp-section">
+        <div class="kp-section-title">🕵 近期情报</div>
+        <div style="font-size:0.85em;color:#aaa;line-height:1.6;">
+          ${(G.playerIntelReports || []).slice(0, 4).map(r => `第${r.turn}回合: ${r.text}`).join('<br>') || '暂无情报,下一回合开始生成'}
+        </div>
+      </div>
+      ` : ''}
     </div>
   `;
 }
@@ -3435,6 +3462,79 @@ function kingdomSetTax(v) {
   if (!player || player.eliminated) return;
   player.taxRate = Math.max(0, Math.min(100, parseInt(v) || 0));
   renderCountryInfo();
+}
+
+function getEspionageLevel() {
+  if (!G || G.gameMode !== 'kingdom') return 0;
+  return (G.playerPolicies || []).reduce((sum, id) => {
+    const card = POLICY_CARDS.find(p => p.id === id);
+    return sum + (card && card.intelPerTurn ? card.intelPerTurn : 0);
+  }, 0);
+}
+
+function getCountryIntel(country) {
+  const totalDef = country.cells.reduce((sum, [r, c]) => sum + G.map[r][c].defLeft, 0);
+  const maxDef = country.cells.reduce((sum, [r, c]) => sum + ZONE_DEF_OWNED[G.map[r][c].zone], 0);
+  const defPct = maxDef > 0 ? Math.round(totalDef / maxDef * 100) : 0;
+  const neighborEnemies = new Set();
+  for (const [r, c] of country.cells) {
+    for (const [nr, nc] of getNeighbors(r, c)) {
+      const owner = G.map[nr][nc].owner;
+      if (owner === null || owner === country.id) continue;
+      const other = G.countries[owner];
+      if (!other || other.allianceId === country.allianceId) continue;
+      neighborEnemies.add(owner);
+    }
+  }
+  const player = G.countries[G.playerCountryId];
+  const pressure = country.actionPoints + country.cells.length + country.killCount * 2;
+  const playerPower = player ? Math.max(1, player.actionPoints + player.cells.length + player.killCount * 2) : 1;
+  const ratio = pressure / playerPower;
+  const threat = ratio >= 1.4 ? '高' : ratio >= 0.8 ? '中' : '低';
+  let advice = '可作为普通外交对象观察。';
+  if (threat === '高') advice = '威胁较高: 建议结盟牵制, 或优先削弱其边境。';
+  else if (defPct < 40) advice = '防御偏低: 适合瞄准其边境薄弱格。';
+  else if ((country.morale || 0) < 35) advice = '民心偏低: 可能更容易陷入叛乱或衰退。';
+  return {
+    ap: country.actionPoints,
+    morale: Math.round(country.morale ?? 0),
+    taxRate: country.taxRate ?? 0,
+    defPct,
+    neighborEnemies: neighborEnemies.size,
+    threat,
+    advice,
+  };
+}
+
+function generateEspionageIntel() {
+  const intelCount = getEspionageLevel();
+  if (intelCount <= 0) return;
+  const player = G.countries[G.playerCountryId];
+  if (!player || player.eliminated) return;
+  const candidates = G.countries.filter(c => {
+    if (c.eliminated || c.id === G.playerCountryId) return false;
+    if (c.allianceId === G.playerAllianceId) return false;
+    return G.diplomacy[G.playerAllianceId]?.[c.allianceId] !== DIPLOMACY_ALLY;
+  });
+  if (!candidates.length) return;
+
+  const scored = candidates.map(c => {
+    const intel = getCountryIntel(c);
+    const dip = G.diplomacy[G.playerAllianceId]?.[c.allianceId];
+    const dipScore = dip === DIPLOMACY_ENEMY ? 60 : 0;
+    const threatScore = intel.threat === '高' ? 40 : intel.threat === '中' ? 20 : 0;
+    const weakScore = intel.defPct < 40 ? 15 : 0;
+    return { c, intel, score: dipScore + threatScore + weakScore + Math.random() * 10 };
+  }).sort((a, b) => b.score - a.score);
+
+  if (!G.playerIntelReports) G.playerIntelReports = [];
+  for (const item of scored.slice(0, intelCount)) {
+    const alliance = G.alliances[item.c.allianceId];
+    const text = `${item.c.name}(${alliance.name}) AP ${item.intel.ap}, 民心 ${item.intel.morale}, 防御 ${item.intel.defPct}%, 威胁${item.intel.threat}`;
+    G.playerIntelReports.unshift({ turn: G.turn, countryId: item.c.id, text });
+    addLog(`🕵 谍报: ${text}`, 'info');
+  }
+  G.playerIntelReports = G.playerIntelReports.slice(0, 12);
 }
 
 // 王朝模式: 每回合开始钩子(民心变化/税率影响 AP/性格影响 AI 行为)
@@ -3458,6 +3558,7 @@ function kingdomStartTurnHook() {
     if (G.turn % 5 === 0) {
       addLog(`🏛 王国概况: 领土 ${player.cells.length} 格 · 民心 ${Math.round(player.morale)} · 税率 ${player.taxRate}%`, 'kingdom');
     }
+    generateEspionageIntel();
   }
   // AI 性格驱动行为
   aiPersonalityBehavior();
@@ -3637,6 +3738,9 @@ function selectPolicy(policyId) {
     player.morale = Math.max(0, Math.min(100, player.morale + card.moraleDelta));
   }
   addLog(`📜 颁布新政: ${card.name} — ${card.desc}`, 'kingdom');
+  if (card.intelPerTurn) {
+    generateEspionageIntel();
+  }
   document.getElementById('policy-overlay').style.display = 'none';
   // 恢复游戏运行
   G.phase = 'running';
@@ -4315,6 +4419,7 @@ function restartGame() {
     G.pendingCommandType = null;
     G.savedAP = 0;
     G.playerPolicies = [];
+    G.playerIntelReports = [];
     G.lastPolicyTurn = 0;
   }
   godState.mode = null;

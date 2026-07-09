@@ -681,6 +681,15 @@
       <div class="setup-hint" id="gamemode-hint">神战: 所有盟由 AI 控制,玩家用上帝之力干预。王朝: 玩家控制 1 国,带外交/民心/税率/5种AI性格系统</div>
     </div>
 
+    <div class="setup-row" id="setup-fog-row" style="display:none;">
+      <label>战争迷雾</label>
+      <div class="radio-group" id="setup-fog">
+        <label><input type="radio" name="fog" value="off" checked> 关闭 — 显示全图局势</label>
+        <label><input type="radio" name="fog" value="on"> 开启 — 仅显示本方与接壤国家</label>
+      </div>
+      <div class="setup-hint">仅王朝模式可用。进入游戏后不可更改；迷雾会隐藏未与自己或队友接壤的国家。</div>
+    </div>
+
     <div class="setup-row">
       <label>地图大小</label>
       <div class="radio-group" id="setup-grid">
@@ -1102,6 +1111,10 @@ function applySavedGameState(saveData) {
   autoInterval = saveData.speed || autoInterval;
   selectedCountryId = typeof saveData.selectedCountryId === 'number' ? saveData.selectedCountryId : null;
   G = saveData.G;
+  if ((G.playerAllianceId === undefined || G.playerAllianceId === null) && G.playerCountryId !== null && G.countries?.[G.playerCountryId]) {
+    G.playerAllianceId = G.countries[G.playerCountryId].allianceId;
+  }
+  G.fogOfWar = G.gameMode === 'kingdom' && !!G.fogOfWar;
 
   if ($('speed-slider')) $('speed-slider').value = autoInterval;
   if ($('speed-val')) $('speed-val').textContent = autoInterval;
@@ -1837,6 +1850,7 @@ function createGame(cfg) {
     godMode: { active: false, type: null, pendingBuffTurns: GOD_BUFF_DEFAULT_TURNS },
     // 王朝模式状态
     gameMode,
+    fogOfWar: gameMode === 'kingdom' && !!cfg.fogOfWar,
     playerCountryId,
     playerAllianceId,
     diplomacy,
@@ -2197,6 +2211,7 @@ function attackCell(attacker, tr, tc) {
         defA.eliminated = true;
         addLog(`🏳 ${defA.name} 全军覆没！`, 'kill');
       }
+      handleKingdomPlayerDefeat();
     }
   }
   // If not captured, just chip damage (no log for chip — too noisy)
@@ -2660,9 +2675,13 @@ function startTurn() {
 
   // === Rebellion check ===
   checkRebellions();
+  handleKingdomPlayerDefeat();
+  const playerDefeatedAfterRebellion = G.gameMode === 'kingdom' && !isPlayerAlive();
 
   // === Split check ===
   checkSplits();
+  handleKingdomPlayerDefeat();
+  const playerDefeatedAfterSplit = G.gameMode === 'kingdom' && !isPlayerAlive();
 
   refreshAllActionPoints();
   buildTurnOrder();
@@ -2676,7 +2695,7 @@ function startTurn() {
   addLog(`=== 第 ${G.turn} 回合开始，行动序列 ${G.turnOrder.length} 国 ===`, 'newturn');
 
   // P0-2: 政策选择 (每 N 回合, 玩家存活时弹出)
-  if (G.gameMode === 'kingdom') {
+  if (G.gameMode === 'kingdom' && !playerDefeatedAfterRebellion && !playerDefeatedAfterSplit) {
     checkPolicyOffer();
   }
 }
@@ -2688,16 +2707,7 @@ function endTurn() {
   // === 王朝模式: 胜负条件检测 (仅当只剩玩家/仅1盟 时结束, 其他情况允许观战) ===
   if (G.gameMode === 'kingdom') {
     // 玩家国家被消灭 = 失败 (允许观战, 不强制 phase=finished)
-    //  关键: 用一个 once-only 标志防止每个回合结束都重复弹同一个 modal
-    if (!G.kingdomLoseShown) {
-      const player = G.countries[G.playerCountryId];
-      if (player && player.eliminated && player.cells.length === 0) {
-        G.kingdomLoseShown = true;
-        addLog(`☠ 王朝覆灭! 你的国家已被消灭,游戏结束 (可继续观战)`, 'turn');
-        showKingdomLose();
-        return true;
-      }
-    }
+    if (handleKingdomPlayerDefeat()) return true;
     // 玩家统一全图 = 胜利 (强制结束, 不可观战)
     const alive = G.alliances.filter(a => !a.eliminated);
     if (alive.length === 1 && alive[0].id === G.playerAllianceId) {
@@ -2758,9 +2768,41 @@ function showKingdomLose() {
   stopRenderLoop();
 }
 
+function hidePolicyModal() {
+  const overlay = document.getElementById('policy-overlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+function isPlayerAlive() {
+  if (!G || G.gameMode !== 'kingdom') return false;
+  const player = G.countries && G.countries[G.playerCountryId];
+  return !!(player && !player.eliminated && player.cells.length > 0);
+}
+
+function handleKingdomPlayerDefeat() {
+  if (!G || G.gameMode !== 'kingdom') return false;
+  if (isPlayerAlive()) return false;
+  const player = G.countries && G.countries[G.playerCountryId];
+  if (!player) return false;
+
+  hidePolicyModal();
+  G.playerCommand = null;
+  G.pendingCommandType = null;
+  if (G.phase === 'paused') G.phase = 'running';
+
+  if (!G.kingdomLoseShown) {
+    G.kingdomLoseShown = true;
+    addLog(`☠ 王朝覆灭! 你的国家已被消灭,游戏结束 (可继续观战)`, 'turn');
+    showKingdomLose();
+    return true;
+  }
+  return false;
+}
+
 // 关闭胜利/失败 modal 并继续观战: 恢复 running 状态
 function continueSpectate() {
   $('win-screen').style.display = 'none';
+  hidePolicyModal();
   if (!G) return;
   // 游戏是否真结束? 若只有 1 个存活盟, 才算真结束
   const alive = G.alliances.filter(a => !a.eliminated);
@@ -2802,6 +2844,86 @@ function getCanvasGridPosition(e) {
     r: Math.floor(y / CELL),
     c: Math.floor(x / CELL),
   };
+}
+
+function isFogEnabled() {
+  return !!(G && G.gameMode === 'kingdom' && G.fogOfWar);
+}
+
+function getPlayerAllianceId() {
+  if (!G) return null;
+  if (G.playerAllianceId !== undefined && G.playerAllianceId !== null) return G.playerAllianceId;
+  const player = G.countries && G.countries[G.playerCountryId];
+  return player ? player.allianceId : null;
+}
+
+function getFogVisibleCountryIds() {
+  const visible = new Set();
+  if (!isFogEnabled()) {
+    if (G && G.countries) G.countries.forEach(c => visible.add(c.id));
+    return visible;
+  }
+  const playerAllianceId = getPlayerAllianceId();
+  if (playerAllianceId === null) return visible;
+
+  for (const country of G.countries) {
+    if (country.allianceId === playerAllianceId) visible.add(country.id);
+  }
+
+  for (let r = 0; r < GRID; r++) {
+    for (let c = 0; c < GRID; c++) {
+      const owner = G.map[r][c].owner;
+      if (owner === null) continue;
+      const country = G.countries[owner];
+      if (!country || country.allianceId !== playerAllianceId) continue;
+      for (const [nr, nc] of getNeighbors(r, c)) {
+        const neighborOwner = G.map[nr][nc].owner;
+        if (neighborOwner !== null) visible.add(neighborOwner);
+      }
+    }
+  }
+  return visible;
+}
+
+function canSeeCountry(countryId) {
+  if (countryId === null || countryId === undefined) return true;
+  if (!isFogEnabled()) return true;
+  return getFogVisibleCountryIds().has(countryId);
+}
+
+function isAdjacentToPlayerAlliance(r, c) {
+  if (!isFogEnabled()) return true;
+  const playerAllianceId = getPlayerAllianceId();
+  if (playerAllianceId === null) return false;
+  for (const [nr, nc] of getNeighbors(r, c)) {
+    const owner = G.map[nr][nc].owner;
+    if (owner === null) continue;
+    const country = G.countries[owner];
+    if (country && country.allianceId === playerAllianceId) return true;
+  }
+  return false;
+}
+
+function isCellHiddenByFog(cell, r, c) {
+  if (!isFogEnabled()) return false;
+  if (!cell) return false;
+  if (cell.owner === null) return !isAdjacentToPlayerAlliance(r, c);
+  return !canSeeCountry(cell.owner);
+}
+
+function renderFogCell(x, y) {
+  ctx.fillStyle = '#050510';
+  ctx.fillRect(x, y, CELL, CELL);
+  ctx.fillStyle = 'rgba(80,80,115,0.16)';
+  ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+  ctx.strokeStyle = '#161628';
+  ctx.lineWidth = 0.5;
+  ctx.strokeRect(x, y, CELL, CELL);
+  ctx.fillStyle = 'rgba(180,180,220,0.18)';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('?', x + CELL / 2, y + CELL / 2);
 }
 
 // ============================================================
@@ -2857,6 +2979,11 @@ function render() {
     for (let c = 0; c < GRID; c++) {
       const cell = G.map[r][c];
       const x = c * CELL, y = r * CELL;
+
+      if (isCellHiddenByFog(cell, r, c)) {
+        renderFogCell(x, y);
+        continue;
+      }
 
       // 虚空格: 深色底 + X 纹路, 跳过其余渲染
       if (cell.zone === 'void') {
@@ -2986,6 +3113,11 @@ function render() {
   // === 绘制攻击动画 ===
   for (let i = attackEffects.length - 1; i >= 0; i--) {
     const fx = attackEffects[i];
+    if (isCellHiddenByFog(G.map[fx.r]?.[fx.c], fx.r, fx.c)) {
+      fx.frame++;
+      if (fx.frame >= fx.maxFrame) attackEffects.splice(i, 1);
+      continue;
+    }
     const t = fx.frame / fx.maxFrame;  // 0→1 progress
     const x = fx.c * CELL, y = fx.r * CELL;
 
@@ -3027,21 +3159,35 @@ function updateTurnInfo() {
   const aliveA = G.alliances.filter(a => !a.eliminated).length;
   let actorName = '-';
   if (G.phase === 'running' && G.currentActorIdx < G.turnOrder.length) {
-    actorName = G.countries[G.turnOrder[G.currentActorIdx]].name;
+    const actorId = G.turnOrder[G.currentActorIdx];
+    actorName = canSeeCountry(actorId) ? G.countries[actorId].name : '迷雾中';
   }
   document.getElementById('turn-info').innerHTML =
     `回合: <span>${G.turn}</span> | 存活国家: <span>${alive}</span>/${TOTAL_COUNTRIES}<br>` +
     `存活联盟: <span>${aliveA}</span>/${ALLIANCES}<br>` +
+    `${G.gameMode === 'kingdom' ? `战争迷雾: <span>${G.fogOfWar ? '开' : '关'}</span><br>` : ''}` +
     `当前行动: <span>${actorName}</span><br>` +
     `行动进度: <span>${G.currentActorIdx}</span>/${G.turnOrder.length}`;
 }
 
 function updateAllianceList() {
-  const sorted = [...G.alliances].sort((a, b) => {
-    const aCells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
-    const bCells = b.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
-    return bCells - aCells;
-  });
+  const visibleCountryIds = getFogVisibleCountryIds();
+  const visibleAllianceIds = isFogEnabled()
+    ? new Set([...visibleCountryIds].map(cid => G.countries[cid]?.allianceId).filter(id => id !== undefined))
+    : new Set(G.alliances.map(a => a.id));
+  const visibleCountriesForStats = (alliance) => alliance.countries.filter(cid => visibleCountryIds.has(cid));
+  const knownCells = (alliance) => isFogEnabled()
+    ? visibleCountriesForStats(alliance).reduce((s, cid) => s + G.countries[cid].cells.length, 0)
+    : alliance.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+  const knownAP = (alliance) => isFogEnabled()
+    ? visibleCountriesForStats(alliance).reduce((s, cid) => s + G.countries[cid].actionPoints, 0)
+    : alliance.countries.reduce((s, cid) => s + G.countries[cid].actionPoints, 0);
+  const knownAliveCount = (alliance) => isFogEnabled()
+    ? visibleCountriesForStats(alliance).filter(cid => !G.countries[cid].eliminated).length
+    : alliance.countries.filter(cid => !G.countries[cid].eliminated).length;
+  const sorted = [...G.alliances]
+    .filter(a => visibleAllianceIds.has(a.id))
+    .sort((a, b) => knownCells(b) - knownCells(a));
 
   // === 绘制饼图（无外侧标签，图例在下方） ===
   const canvas = document.getElementById('pie-canvas');
@@ -3054,12 +3200,12 @@ function updateAllianceList() {
 
   const aliveAlliances = sorted.filter(a => !a.eliminated);
   const totalCells = aliveAlliances.reduce((s, a) =>
-    s + a.countries.reduce((ss, cid) => ss + G.countries[cid].cells.length, 0), 0);
+    s + knownCells(a), 0);
 
   if (totalCells > 0) {
     let startAngle = -Math.PI / 2;
     for (const a of aliveAlliances) {
-      const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+      const cells = knownCells(a);
       if (cells === 0) continue;
       const sliceAngle = (cells / totalCells) * Math.PI * 2;
       ctx.beginPath();
@@ -3089,7 +3235,7 @@ function updateAllianceList() {
   // === 饼图下方图例 ===
   const legendEl = document.getElementById('pie-legend');
   legendEl.innerHTML = sorted.filter(a => !a.eliminated).map(a => {
-    const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    const cells = knownCells(a);
     const pct = totalCells > 0 ? (cells / totalCells * 100).toFixed(0) : 0;
     return `<span style="display:inline-block;margin-right:4px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${a.color};vertical-align:middle;margin-right:2px;"></span>${a.name}${pct}%</span>`;
   }).join('');
@@ -3098,11 +3244,11 @@ function updateAllianceList() {
   const gridEl = document.getElementById('country-grid');
   // 收集所有存活国家，按AP降序
   const aliveCountries = G.countries
-    .filter(c => !c.eliminated)
+    .filter(c => !c.eliminated && visibleCountryIds.has(c.id))
     .sort((a, b) => b.actionPoints - a.actionPoints || b.cells.length - a.cells.length);
 
   // 补上已消灭国家（排在最后，灰显）
-  const deadCountries = G.countries.filter(c => c.eliminated);
+  const deadCountries = G.countries.filter(c => c.eliminated && visibleCountryIds.has(c.id));
   const allSorted = [...aliveCountries, ...deadCountries];
 
   // 10列网格
@@ -3119,24 +3265,22 @@ function updateAllianceList() {
 
   // === 更新 #alliance-list（联盟排行榜条形图）===
   const alEl = document.getElementById('alliance-list');
-  const aliveAlliancesForBar = G.alliances.filter(a => !a.eliminated);
+  const aliveAlliancesForBar = G.alliances.filter(a => !a.eliminated && visibleAllianceIds.has(a.id));
   const totalCellsForBar = aliveAlliancesForBar.reduce((s, a) =>
-    s + a.countries.reduce((ss, cid) => ss + G.countries[cid].cells.length, 0), 0) || 1;
+    s + knownCells(a), 0) || 1;
 
   // 按领土数降序
-  const sortedForBar = [...G.alliances].sort((a, b) => {
-    const aC = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
-    const bC = b.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
-    return bC - aC;
-  });
+  const sortedForBar = [...G.alliances]
+    .filter(a => visibleAllianceIds.has(a.id))
+    .sort((a, b) => knownCells(b) - knownCells(a));
 
   alEl.innerHTML = sortedForBar.map(a => {
-    const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
-    const aliveCount = a.countries.filter(cid => !G.countries[cid].eliminated).length;
+    const cells = knownCells(a);
+    const aliveCount = knownAliveCount(a);
     const pct = Math.round(cells / totalCellsForBar * 100);
     const barW = totalCellsForBar > 0 ? Math.max(2, pct) : 0;
     const isEliminated = a.eliminated;
-    const totalAP = a.countries.reduce((s, cid) => s + G.countries[cid].actionPoints, 0);
+    const totalAP = knownAP(a);
     // 前3名加 medal emoji
     const rankIcon = sortedForBar.indexOf(a) === 0 ? '🥇' : sortedForBar.indexOf(a) === 1 ? '🥈' : sortedForBar.indexOf(a) === 2 ? '🥉' : '　';
     return `<div class="alliance-list-row${isEliminated ? ' alliance-list-eliminated' : ''}"
@@ -3177,6 +3321,11 @@ function renderCountryInfo() {
   }
   if (selectedCountryId === null || !G.countries[selectedCountryId]) {
     body.innerHTML = '<i style="color:#666;">点击地图上的国家查看详情</i>';
+    return;
+  }
+  if (!canSeeCountry(selectedCountryId)) {
+    selectedCountryId = null;
+    body.innerHTML = '<i style="color:#666;">🌫 该国家处于战争迷雾中，暂不可查看。</i>';
     return;
   }
   const c = G.countries[selectedCountryId];
@@ -3310,6 +3459,11 @@ function renderKingdomPanel(body) {
   // 若选中其他非玩家国家,显示简况
   if (selectedCountryId !== null && selectedCountryId !== G.playerCountryId
       && G.countries[selectedCountryId]) {
+    if (!canSeeCountry(selectedCountryId)) {
+      selectedCountryId = null;
+      body.innerHTML = '<i style="color:#666;">🌫 该国家处于战争迷雾中，暂不可查看。</i>';
+      return;
+    }
     const c = G.countries[selectedCountryId];
     const a = G.alliances[c.allianceId];
     const dipState = G.diplomacy[G.playerAllianceId][c.allianceId];
@@ -3692,8 +3846,11 @@ function kingdomClearCommand() {
 // 检查是否应弹出政策选择 (每 POLICY_INTERVAL 回合, 玩家存活时)
 function checkPolicyOffer() {
   if (!G || G.gameMode !== 'kingdom') return;
-  const player = G.countries[G.playerCountryId];
-  if (!player || player.eliminated) return;
+  if (!isPlayerAlive()) {
+    hidePolicyModal();
+    if (G.phase === 'paused') G.phase = 'running';
+    return;
+  }
   if (G.turn - G.lastPolicyTurn < POLICY_INTERVAL) return;
   if (G.turn < POLICY_INTERVAL) return;  // 第一个周期后才触发
 
@@ -3710,6 +3867,11 @@ function checkPolicyOffer() {
 }
 
 function showPolicyModal(cards) {
+  if (!isPlayerAlive()) {
+    hidePolicyModal();
+    if (G && G.phase === 'paused') G.phase = 'running';
+    return;
+  }
   const overlay = document.getElementById('policy-overlay');
   const container = document.getElementById('policy-cards');
   container.innerHTML = cards.map(card => {
@@ -3729,6 +3891,12 @@ function showPolicyModal(cards) {
 
 function selectPolicy(policyId) {
   if (!G || G.gameMode !== 'kingdom') return;
+  if (!isPlayerAlive()) {
+    hidePolicyModal();
+    if (G.phase === 'paused') G.phase = 'running';
+    updateAll();
+    return;
+  }
   const card = POLICY_CARDS.find(p => p.id === policyId);
   if (!card) return;
   G.playerPolicies.push(policyId);
@@ -3802,6 +3970,10 @@ canvas.addEventListener('click', (e) => {
   if (!G || G.phase === 'ready' || G.phase === 'finished') return;
   const { r: gr, c: gc } = getCanvasGridPosition(e);
   if (gr < 0 || gr >= GRID || gc < 0 || gc >= GRID) return;
+  if (isCellHiddenByFog(G.map[gr][gc], gr, gc)) {
+    addLog('🌫 战争迷雾遮蔽了该区域', 'info');
+    return;
+  }
 
   // P0-1: 王朝模式 — 瞄准目标选择
   if (G.gameMode === 'kingdom' && G.pendingCommandType === PLAYER_CMD.FOCUS) {
@@ -4083,6 +4255,13 @@ canvas.addEventListener('mousemove', (e) => {
   }
   const cell = G.map[r][c];
   const tip = document.getElementById('tooltip');
+  if (isCellHiddenByFog(cell, r, c)) {
+    tip.innerHTML = `格子 [${r},${c}]<br><b style="color:#aaa;">🌫 战争迷雾</b><br>未与自己或队友接壤的国家不可见`;
+    tip.style.display = 'block';
+    tip.style.left = (e.clientX + 14) + 'px';
+    tip.style.top  = (e.clientY + 14) + 'px';
+    return;
+  }
   if (cell.zone === 'void') {
     tip.innerHTML = `格子 [${r},${c}]<br>区域: <b style="color:#666;">虚空(不可占领)</b>`;
   } else {
@@ -4165,6 +4344,7 @@ function updateSetupSummary() {
   const mapMode = getCheckedValue('mapmode', 'standard');
   const voidPct = parseInt($('setup-void-density').value) || 0;
   const gameMode = getCheckedValue('gamemode', 'god');
+  const fogMode = getCheckedValue('fog', 'off');
   const summary = $('setup-summary');
   const lines = [
     `游戏模式: <b>${gameMode === 'kingdom' ? '👑 王朝模式' : '⚡ 神战模式'}</b>`,
@@ -4220,6 +4400,7 @@ function updateSetupSummary() {
   }
   if (gameMode === 'kingdom') {
     lines.push(`👑 王朝模式: 随机抽 1 国为玩家,带民心/税率/外交系统,上帝之力不可用`);
+    lines.push(`🌫 战争迷雾: <b>${fogMode === 'on' ? '开启' : '关闭'}</b>${fogMode === 'on' ? ' — 仅显示本方与接壤国家' : ''}`);
     // 名字主题约束
     const theme = $('setup-name-theme').value;
     if (theme === 'genshin' && alli !== 7) {
@@ -4242,11 +4423,14 @@ function updateSetupSummary() {
   summary.innerHTML = lines.join('<br>');
   // 同步 radio 选中样式
   setRadioSelectionState('#setup-grid label');
+  setRadioSelectionState('#setup-gamemode label');
   setRadioSelectionState('#setup-mapmode label');
+  setRadioSelectionState('#setup-fog label');
 }
 
 function openSetupModal() {
   $('setup-grid').querySelector('input[value="20"]').checked = true;
+  document.querySelector('input[name="gamemode"][value="god"]').checked = true;
   document.querySelector('input[name="mapmode"][value="standard"]').checked = true;
   setDisplay('setup-void-row', 'none');
   $('setup-void-density').value = 20;
@@ -4255,6 +4439,8 @@ function openSetupModal() {
   $('setup-per-alliance').value = COUNTRIES_PER_ALLIANCE;
   $('setup-name-theme').value = 'default';
   $('setup-alliances').disabled = false;
+  document.querySelector('input[name="fog"][value="off"]').checked = true;
+  setDisplay('setup-fog-row', 'none');
   // 预填当前国名(从 G 拿不到就空)
   const existing = (G && G.countries) ? G.countries.map(c => c.name).join('\n') : '';
   $('setup-names').value = existing;
@@ -4277,11 +4463,17 @@ function readSetupConfig() {
   const mapMode = getCheckedValue('mapmode', 'standard');
   const voidDensity = (parseInt($('setup-void-density').value) || 0) / 100;
   const gameMode = getCheckedValue('gamemode', 'god');
-  return { grid, alliances: alli, perAlliance: perA, countryNames: names, nameTheme, mapMode, voidDensity, gameMode };
+  const fogOfWar = gameMode === 'kingdom' && getCheckedValue('fog', 'off') === 'on';
+  return { grid, alliances: alli, perAlliance: perA, countryNames: names, nameTheme, mapMode, voidDensity, gameMode, fogOfWar };
 }
 
 document.querySelectorAll('input[name="grid"]').forEach(r => r.addEventListener('change', updateSetupSummary));
-document.querySelectorAll('input[name="gamemode"]').forEach(r => r.addEventListener('change', updateSetupSummary));
+document.querySelectorAll('input[name="gamemode"]').forEach(r => r.addEventListener('change', () => {
+  const isKingdom = getCheckedValue('gamemode') === 'kingdom';
+  setDisplay('setup-fog-row', isKingdom ? 'block' : 'none');
+  updateSetupSummary();
+}));
+document.querySelectorAll('input[name="fog"]').forEach(r => r.addEventListener('change', updateSetupSummary));
 document.querySelectorAll('input[name="mapmode"]').forEach(r => r.addEventListener('change', () => {
   const isRandom = getCheckedValue('mapmode') === 'random';
   setDisplay('setup-void-row', isRandom ? 'flex' : 'none');

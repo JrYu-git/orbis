@@ -521,7 +521,8 @@
   <button id="btn-revolt">🔥 叛乱</button>
   <button id="btn-reset">↩ 重置</button>
   <button id="btn-save-game" disabled>💾 存档</button>
-  <button id="btn-load-game" disabled>📂 加载存档</button>
+  <button id="btn-load-game">📂 加载存档</button>
+  <input type="file" id="save-file-input" accept=".json,application/json" style="display:none;">
   <span id="speed-label">速度: <span id="speed-val">500</span>ms</span>
   <input type="range" id="speed-slider" min="50" max="2000" step="50" value="500">
 </div>
@@ -591,6 +592,18 @@
     <h2>📜 颁布新政</h2>
     <p style="color:#aaa;margin-bottom:16px;">选择一项政策推行,效果永久叠加</p>
     <div id="policy-cards"></div>
+  </div>
+</div>
+
+<!-- ===== 存档文件选择模态 ===== -->
+<div id="save-picker-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.78);align-items:center;justify-content:center;z-index:9999;">
+  <div id="save-picker-modal" style="background:#12122a;border:1px solid #2a2a5a;border-radius:10px;padding:18px;max-width:560px;width:90%;max-height:80vh;overflow:auto;box-shadow:0 0 30px #000;">
+    <h2 style="color:#ffd700;margin-bottom:8px;">📂 选择存档</h2>
+    <p style="color:#aaa;margin-bottom:12px;font-size:0.9em;">这个文件里包含多个存档，请选择要读取的一项。</p>
+    <div id="save-picker-list"></div>
+    <div style="text-align:right;margin-top:14px;">
+      <button id="btn-save-picker-cancel">取消</button>
+    </div>
   </div>
 </div>
 
@@ -831,9 +844,18 @@ function setControlButtons({ stepDisabled = false, autoDisabled = false, autoVis
   if (startBtn) startBtn.textContent = startText;
 }
 
+const SAVE_ARCHIVE_KEY = 'worldConquestSaveArchive';
+const LEGACY_SAVE_KEY = 'worldConquestSave';
+
+function notifySaveMessage(msg, type = 'info') {
+  if (G) addLog(msg, type);
+  else if (typeof alert === 'function') alert(msg);
+  else console.log(msg);
+}
+
 function getSavedGameData() {
   try {
-    const raw = localStorage.getItem('worldConquestSave');
+    const raw = localStorage.getItem(LEGACY_SAVE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch (err) {
     console.error('读取存档失败', err);
@@ -849,15 +871,14 @@ function updateSaveButtons() {
   const saveBtn = $('btn-save-game');
   const loadBtn = $('btn-load-game');
   if (saveBtn) saveBtn.disabled = !G;
-  if (loadBtn) loadBtn.disabled = !hasSavedGame();
+  if (loadBtn) {
+    loadBtn.disabled = false;
+    loadBtn.title = '从外部 JSON 存档文件读取';
+  }
 }
 
-function saveGameState() {
-  if (!G) {
-    addLog('⚠ 当前没有运行中的游戏，无法存档。', 'info');
-    return;
-  }
-  const saveData = {
+function buildSaveSnapshot() {
+  return {
     version: 1,
     savedAt: Date.now(),
     grid: GRID,
@@ -870,13 +891,132 @@ function saveGameState() {
     selectedCountryId,
     G,
   };
+}
+
+function getSaveSummary(saveData) {
+  const game = saveData.G || {};
+  const alliances = Array.isArray(game.alliances) ? game.alliances : [];
+  const countries = Array.isArray(game.countries) ? game.countries : [];
+  const aliveAlliances = alliances.filter(a => !a.eliminated).length;
+  const aliveCountries = countries.filter(c => !c.eliminated).length;
+  const mode = game.gameMode === 'kingdom' ? '王朝' : '神战';
+  return {
+    title: `${mode} · 第 ${game.turn || 0} 回合 · ${saveData.grid || '?'}×${saveData.grid || '?'}`,
+    detail: `${aliveAlliances} 盟存活 · ${aliveCountries}/${countries.length || 0} 国存活 · 速度 ${saveData.speed || 500}ms`,
+  };
+}
+
+function normalizeSaveArchive(parsed) {
+  if (!parsed) return null;
+  if (parsed.G) {
+    const summary = getSaveSummary(parsed);
+    return {
+      format: 'worldConquestSaveArchive',
+      version: 2,
+      saves: [{
+        id: String(parsed.savedAt || Date.now()),
+        name: summary.title,
+        savedAt: parsed.savedAt || Date.now(),
+        summary: summary.detail,
+        data: parsed,
+      }],
+    };
+  }
+  if (Array.isArray(parsed.saves)) {
+    const saves = parsed.saves
+      .map((entry, idx) => {
+        const data = entry.data || entry.saveData || (entry.G ? entry : null);
+        if (!data || !data.G) return null;
+        const summary = getSaveSummary(data);
+        return {
+          id: entry.id || `${data.savedAt || Date.now()}-${idx}`,
+          name: entry.name || summary.title,
+          savedAt: entry.savedAt || data.savedAt || Date.now(),
+          summary: entry.summary || summary.detail,
+          data,
+        };
+      })
+      .filter(Boolean);
+    if (!saves.length) return null;
+    return {
+      format: 'worldConquestSaveArchive',
+      version: parsed.version || 2,
+      saves,
+    };
+  }
+  return null;
+}
+
+function getSaveArchiveData() {
   try {
-    localStorage.setItem('worldConquestSave', JSON.stringify(saveData));
-    addLog('💾 存档成功！关闭页面后再次打开可点击加载存档。', 'info');
+    const raw = localStorage.getItem(SAVE_ARCHIVE_KEY);
+    if (!raw) return null;
+    return normalizeSaveArchive(JSON.parse(raw));
+  } catch (err) {
+    console.warn('读取存档包缓存失败', err);
+    return null;
+  }
+}
+
+function createSaveEntry(saveData) {
+  const summary = getSaveSummary(saveData);
+  return {
+    id: `${saveData.savedAt}-${Math.random().toString(16).slice(2)}`,
+    name: summary.title,
+    savedAt: saveData.savedAt,
+    summary: summary.detail,
+    data: saveData,
+  };
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function downloadSaveArchive(archive) {
+  const json = JSON.stringify(archive, null, 2);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'world_conquest_saves.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function saveGameState() {
+  if (!G) {
+    notifySaveMessage('⚠ 当前没有运行中的游戏，无法存档。', 'info');
+    return;
+  }
+  const saveData = buildSaveSnapshot();
+  const archive = getSaveArchiveData() || {
+    format: 'worldConquestSaveArchive',
+    version: 2,
+    saves: [],
+  };
+  archive.saves.unshift(createSaveEntry(saveData));
+  archive.saves = archive.saves.slice(0, 50);
+  try {
+    localStorage.setItem(LEGACY_SAVE_KEY, JSON.stringify(saveData));
+    localStorage.setItem(SAVE_ARCHIVE_KEY, JSON.stringify(archive));
+  } catch (err) {
+    console.warn('存档缓存失败，将只下载外部文件', err);
+  }
+  try {
+    downloadSaveArchive(archive);
+    notifySaveMessage(`💾 存档已写入外部文件：world_conquest_saves.json（共 ${archive.saves.length} 个存档）`, 'info');
     updateSaveButtons();
   } catch (err) {
-    console.error('存档失败', err);
-    addLog('⚠ 存档失败: 本地存储不可用或空间不足。', 'info');
+    console.error('导出存档文件失败', err);
+    notifySaveMessage('⚠ 导出存档文件失败：浏览器阻止下载或文件系统不可用。', 'info');
   }
 }
 
@@ -924,17 +1064,79 @@ function applySavedGameState(saveData) {
 }
 
 function loadSavedGameState() {
-  const saveData = getSavedGameData();
-  if (!saveData) {
-    addLog('⚠ 没有可用存档。', 'info');
-    updateSaveButtons();
+  const input = $('save-file-input');
+  if (!input) {
+    notifySaveMessage('⚠ 找不到存档文件选择器。', 'info');
     return;
   }
-  if (applySavedGameState(saveData)) {
-    addLog('📂 存档已加载，请继续游戏。', 'info');
-  } else {
-    addLog('⚠ 存档内容不完整，加载失败。', 'info');
+  input.value = '';
+  input.click();
+}
+
+function loadSaveEntry(entry) {
+  if (!entry || !entry.data) {
+    notifySaveMessage('⚠ 存档内容不完整，加载失败。', 'info');
+    return;
   }
+  if (applySavedGameState(entry.data)) {
+    addLog(`📂 已加载存档：${entry.name}`, 'info');
+  } else {
+    notifySaveMessage('⚠ 存档内容不完整，加载失败。', 'info');
+  }
+}
+
+function hideSavePicker() {
+  $('save-picker-overlay').style.display = 'none';
+  $('save-picker-list').innerHTML = '';
+}
+
+function showSavePicker(entries) {
+  const list = $('save-picker-list');
+  list.innerHTML = '';
+  entries.forEach((entry) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.style.cssText = 'display:block;width:100%;text-align:left;margin:6px 0;padding:10px;border-radius:8px;border:1px solid #2a2a5a;background:#181836;color:#e0e0e0;cursor:pointer;';
+    const date = new Date(entry.savedAt || Date.now()).toLocaleString();
+    row.innerHTML = `<b style="color:#ffd700;">${escapeHtml(entry.name)}</b><br><span style="color:#aaa;font-size:0.85em;">${escapeHtml(date)} · ${escapeHtml(entry.summary || '')}</span>`;
+    row.addEventListener('click', () => {
+      hideSavePicker();
+      loadSaveEntry(entry);
+    });
+    list.appendChild(row);
+  });
+  $('save-picker-overlay').style.display = 'flex';
+}
+
+function handleSaveFileSelected(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      const archive = normalizeSaveArchive(parsed);
+      if (!archive || !archive.saves.length) {
+        notifySaveMessage('⚠ 这个文件不是有效的世界征服存档。', 'info');
+        return;
+      }
+      try {
+        localStorage.setItem(SAVE_ARCHIVE_KEY, JSON.stringify(archive));
+      } catch (err) {
+        console.warn('同步存档包缓存失败', err);
+      }
+      if (archive.saves.length === 1) {
+        loadSaveEntry(archive.saves[0]);
+      } else {
+        showSavePicker(archive.saves);
+      }
+    } catch (err) {
+      console.error('读取存档文件失败', err);
+      notifySaveMessage('⚠ 存档文件解析失败，请确认选择的是 JSON 存档文件。', 'info');
+    }
+  };
+  reader.onerror = () => notifySaveMessage('⚠ 存档文件读取失败。', 'info');
+  reader.readAsText(file, 'utf-8');
 }
 
 function resetGodButtons() {
@@ -3961,6 +4163,8 @@ $('btn-setup-confirm').addEventListener('click', () => {
 });
 $('btn-save-game').addEventListener('click', saveGameState);
 $('btn-load-game').addEventListener('click', loadSavedGameState);
+$('save-file-input').addEventListener('change', handleSaveFileSelected);
+$('btn-save-picker-cancel').addEventListener('click', hideSavePicker);
 updateSaveButtons();
 // ============================================================
 //  BUTTONS

@@ -520,6 +520,8 @@
   <button id="btn-split">💥 裂解</button>
   <button id="btn-revolt">🔥 叛乱</button>
   <button id="btn-reset">↩ 重置</button>
+  <button id="btn-save-game" disabled>💾 存档</button>
+  <button id="btn-load-game" disabled>📂 加载存档</button>
   <span id="speed-label">速度: <span id="speed-val">500</span>ms</span>
   <input type="range" id="speed-slider" min="50" max="2000" step="50" value="500">
 </div>
@@ -827,6 +829,112 @@ function setControlButtons({ stepDisabled = false, autoDisabled = false, autoVis
   autoBtn.style.display = autoVisible ? 'inline-block' : 'none';
   stopBtn.style.display = stopVisible ? 'inline-block' : 'none';
   if (startBtn) startBtn.textContent = startText;
+}
+
+function getSavedGameData() {
+  try {
+    const raw = localStorage.getItem('worldConquestSave');
+    return raw ? JSON.parse(raw) : null;
+  } catch (err) {
+    console.error('读取存档失败', err);
+    return null;
+  }
+}
+
+function hasSavedGame() {
+  return !!getSavedGameData();
+}
+
+function updateSaveButtons() {
+  const saveBtn = $('btn-save-game');
+  const loadBtn = $('btn-load-game');
+  if (saveBtn) saveBtn.disabled = !G;
+  if (loadBtn) loadBtn.disabled = !hasSavedGame();
+}
+
+function saveGameState() {
+  if (!G) {
+    addLog('⚠ 当前没有运行中的游戏，无法存档。', 'info');
+    return;
+  }
+  const saveData = {
+    version: 1,
+    savedAt: Date.now(),
+    grid: GRID,
+    cell: CELL,
+    alliancesCount: ALLIANCES,
+    perAlliance: COUNTRIES_PER_ALLIANCE,
+    totalCountries: TOTAL_COUNTRIES,
+    speed: autoInterval,
+    godState,
+    selectedCountryId,
+    G,
+  };
+  try {
+    localStorage.setItem('worldConquestSave', JSON.stringify(saveData));
+    addLog('💾 存档成功！关闭页面后再次打开可点击加载存档。', 'info');
+    updateSaveButtons();
+  } catch (err) {
+    console.error('存档失败', err);
+    addLog('⚠ 存档失败: 本地存储不可用或空间不足。', 'info');
+  }
+}
+
+function applySavedGameState(saveData) {
+  if (!saveData || !saveData.G) return false;
+  stopAuto();
+  stopRenderLoop();
+  attackEffects = [];
+
+  GRID = saveData.grid || (saveData.G.map ? saveData.G.map.length : GRID);
+  CELL = saveData.cell || Math.max(14, Math.round(520 / GRID));
+  ALLIANCES = saveData.alliancesCount || (saveData.G.alliances ? saveData.G.alliances.length : ALLIANCES);
+  COUNTRIES_PER_ALLIANCE = saveData.perAlliance || (ALLIANCES ? Math.round((saveData.totalCountries || 0) / ALLIANCES) : COUNTRIES_PER_ALLIANCE);
+  TOTAL_COUNTRIES = saveData.totalCountries || (saveData.G.countries ? saveData.G.countries.length : TOTAL_COUNTRIES);
+
+  const canvas = $('mapCanvas');
+  if (canvas) {
+    canvas.width = GRID * CELL;
+    canvas.height = GRID * CELL;
+  }
+
+  godState = saveData.godState || { mode: null, meteorRadius: METEOR_DEFAULT_RADIUS, buffTurns: GOD_BUFF_DEFAULT_TURNS };
+  autoInterval = saveData.speed || autoInterval;
+  selectedCountryId = typeof saveData.selectedCountryId === 'number' ? saveData.selectedCountryId : null;
+  G = saveData.G;
+
+  if ($('speed-slider')) $('speed-slider').value = autoInterval;
+  if ($('speed-val')) $('speed-val').textContent = autoInterval;
+
+  updateAll();
+  const startText = G.phase === 'ready' ? '▶ 开始游戏' : '↺ 重新开始';
+  setControlButtons({
+    stepDisabled: G.phase !== 'running',
+    autoDisabled: false,
+    autoVisible: true,
+    stopVisible: false,
+    startText,
+  });
+
+  if (G.phase === 'running') {
+    startRenderLoop();
+  }
+  updateSaveButtons();
+  return true;
+}
+
+function loadSavedGameState() {
+  const saveData = getSavedGameData();
+  if (!saveData) {
+    addLog('⚠ 没有可用存档。', 'info');
+    updateSaveButtons();
+    return;
+  }
+  if (applySavedGameState(saveData)) {
+    addLog('📂 存档已加载，请继续游戏。', 'info');
+  } else {
+    addLog('⚠ 存档内容不完整，加载失败。', 'info');
+  }
 }
 
 function resetGodButtons() {
@@ -3848,9 +3956,12 @@ $('btn-setup-confirm').addEventListener('click', () => {
   startRenderLoop();  // 启动战斗动画渲染循环
   render();           // 立即绘制首帧
   setControlButtons({ stepDisabled: false, autoDisabled: false, startText: '↺ 重新开始' });
+  updateSaveButtons();
   addLog(`⚙ 新对局: ${cfg.grid}×${cfg.grid} · ${cfg.alliances} 盟 × ${cfg.perAlliance} 国 = ${cfg.alliances*cfg.perAlliance} 国${cfg.mapMode === 'random' ? ` · 随机地图(虚空${Math.round(cfg.voidDensity*100)}%)` : ''}${cfg.nameTheme && cfg.nameTheme !== 'default' ? ` · 名字主题: ${NAME_POOLS[cfg.nameTheme].label}` : ''}`, 'info');
 });
-
+$('btn-save-game').addEventListener('click', saveGameState);
+$('btn-load-game').addEventListener('click', loadSavedGameState);
+updateSaveButtons();
 // ============================================================
 //  BUTTONS
 // ============================================================
@@ -3971,6 +4082,16 @@ document.getElementById('btn-auto').addEventListener('click', () => {
 
 document.getElementById('btn-stop').addEventListener('click', stopAuto);
 
+document.getElementById('speed-slider').addEventListener('input', (e) => {
+  autoInterval = parseInt(e.target.value, 10);
+  document.getElementById('speed-val').textContent = autoInterval;
+  if (autoTimer) {
+    clearInterval(autoTimer);
+    autoTimer = null;
+    startAuto();
+  }
+});
+
 document.getElementById('btn-atk-buff').addEventListener('click', () => setGodMode('atk'));
 document.getElementById('btn-def-buff').addEventListener('click', () => setGodMode('def'));
 document.getElementById('btn-meteor').addEventListener('click', () => setGodMode('meteor'));
@@ -3999,28 +4120,14 @@ $('btn-reset').addEventListener('click', () => {
   pieCtx.clearRect(0, 0, 110, 110);
   setControlButtons({ stepDisabled: true, autoDisabled: true, autoVisible: true, stopVisible: false, startText: '▶ 开始游戏' });
   $('win-screen').style.display = 'none';
+  updateSaveButtons();
 });
 
-document.getElementById('speed-slider').addEventListener('input', (e) => {
-  autoInterval = parseInt(e.target.value);
-  document.getElementById('speed-val').textContent = autoInterval;
-  if (autoTimer) { stopAuto(); startAuto(); }
-});
-
-// ============================================================
-//  INITIAL BLANK MAP
-// ============================================================
-drawBlankMap();
-
-// ============================================================
-//  INTRO SCREEN - 6x6 动画模拟(简化版,无外/中/核心区分)
-// ============================================================
-(function startIntroMiniSim() {
-  const mc = document.getElementById('intro-mini-map');
+function startIntroDemo() {
+  const mc = $('intro-mini-map');
   if (!mc) return;
   const mctx = mc.getContext('2d');
-  const N = 6;          // 6x6 grid
-
+  const N = 6;
   const TOP = 0;
   const S = 36;            // cell size
   const STATUS_H = 18;
@@ -4489,7 +4596,8 @@ drawBlankMap();
   recomputeAP();
   draw();
   requestAnimationFrame(tick);
-})();
+}
+startIntroDemo();
 
 // Enter game button
 document.getElementById('btn-enter-game').addEventListener('click', () => {

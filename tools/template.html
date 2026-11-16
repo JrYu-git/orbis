@@ -1,0 +1,1824 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>世界征服 - 联盟争霸（精密地形版）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0a1a;
+    color: #e0e0e0;
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 10px;
+  }
+  h1 {
+    font-size: 1.8em;
+    color: #ffd700;
+    text-shadow: 0 0 20px #ffd70080;
+    margin: 10px 0;
+    letter-spacing: 3px;
+  }
+  #main-container {
+    display: flex;
+    gap: 14px;
+    width: 100%;
+    max-width: 1200px;
+    align-items: flex-start;
+  }
+  #map-area {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  #map-wrapper { position: relative; }
+  canvas#mapCanvas {
+    border: 2px solid #444;
+    display: block;
+    cursor: pointer;
+    image-rendering: pixelated;
+  }
+  #sidebar {
+    flex: 1 1 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 320px;
+    max-height: 680px;
+    overflow: hidden;
+  }
+  .panel {
+    background: #12122a;
+    border: 1px solid #2a2a5a;
+    border-radius: 8px;
+    padding: 6px 10px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  #panel-status { height: auto; flex-shrink: 0; }
+  #panel-log { height: 90px; display: flex; flex-direction: column; flex-shrink: 0; }
+  #panel-rank { height: 260px; display: flex; flex-direction: column; flex-shrink: 0; }
+  #rank-body { display: flex; flex: 1; overflow: hidden; gap: 6px; min-height: 0; align-items: flex-start; }
+  #rank-left { flex: 0 0 110px; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  #rank-right { flex: 1 1 auto; overflow: auto; min-width: 0; }
+  #rank-right::-webkit-scrollbar { width: 3px; }
+  #rank-right::-webkit-scrollbar-track { background: #0a0a1a; }
+  #rank-right::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  #country-grid { display: grid; grid-template-columns: repeat(10, 13px); grid-template-rows: repeat(10, 13px); gap: 1px; font-size: 8px; line-height: 1; }
+  .cg-cell { width: 13px; height: 13px; display: flex; align-items: center; justify-content: center; border-radius: 1px; color: #fff; font-weight: bold; text-shadow: 0 0 2px #000; overflow: hidden; }
+  .cg-dead { opacity: 0.2; }
+  #pie-legend { max-height: 50px; overflow-y: auto; line-height: 1.5; font-size: 8px; flex-shrink: 0; width: 100%; }
+  #pie-legend::-webkit-scrollbar { width: 3px; }
+  #pie-legend::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  #panel-god  { flex: 1 1 auto; min-height: 80px; display: flex; flex-direction: column; overflow: hidden; }
+  #god-info { flex: 1; overflow-y: auto; }
+  #panel-alliance-list { flex-shrink: 0; max-height: 160px; display: flex; flex-direction: column; }
+  #panel-alliance-list h3 { flex-shrink: 0; }
+  #alliance-list { flex: 1; overflow-y: auto; font-size: 0.78em; }
+  #alliance-list::-webkit-scrollbar { width: 4px; }
+  #alliance-list::-webkit-scrollbar-track { background: #0a0a1a; }
+  #alliance-list::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  #panel-log h3, #panel-rank h3 { flex-shrink: 0; margin-bottom: 2px; padding-bottom: 2px; }
+  .panel h3 {
+    color: #7eb8ff;
+    font-size: 0.85em;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #2a2a5a;
+    padding-bottom: 3px;
+  }
+  #turn-info { font-size: 0.82em; line-height: 1.5; }
+  #turn-info span { color: #ffd700; font-weight: bold; }
+  #log-box {
+    flex: 1; overflow-y: auto;
+    font-size: 0.75em; line-height: 1.4; color: #b0b0c0;
+  }
+  #log-box::-webkit-scrollbar { width: 5px; }
+  #log-box::-webkit-scrollbar-track { background: #0a0a1a; }
+  #log-box::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+  .log-entry { padding: 1px 0; border-bottom: 1px solid #1a1a2a; }
+  .log-attack { color: #ff7070; }
+  .log-kill   { color: #ff4444; font-weight: bold; }
+  .log-turn   { color: #ffd700; font-weight: bold; }
+  .log-info   { color: #88ccff; }
+  .alliance-list-row {
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 0; border-bottom: 1px solid #1a1a2a;
+  }
+  .alliance-list-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .alliance-list-name { font-weight: bold; min-width: 60px; }
+  .alliance-list-stats { color: #aaa; font-size: 0.9em; }
+  .alliance-list-eliminated { opacity: 0.35; text-decoration: line-through; }
+  #pie-canvas { display: block; }
+  #btn-area {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin: 10px 0;
+  }
+  button {
+    padding: 8px 18px; border: none; border-radius: 6px;
+    font-size: 0.9em; cursor: pointer; font-weight: bold;
+    transition: all 0.15s;
+  }
+  button:hover { filter: brightness(1.2); transform: translateY(-1px); }
+  button:active { transform: translateY(0); }
+  #btn-start  { background: #2a7a2a; color: #fff; }
+  #btn-step   { background: #1a5a9a; color: #fff; }
+  #btn-auto   { background: #7a5a1a; color: #fff; }
+  #btn-stop   { background: #7a2a2a; color: #fff; display: none; }
+  #btn-atk-buff  { background: #aa3300; color: #fff; }
+  #btn-def-buff  { background: #004488; color: #fff; }
+  #btn-meteor   { background: #444; color: #fff; }
+  #btn-betray   { background: #5a1a5a; color: #fff; }
+  #btn-split    { background: #5a3a1a; color: #fff; }
+  #btn-revolt   { background: #8b0000; color: #fff; }
+  #btn-reset  { background: #333; color: #ccc; }
+  #speed-label { font-size: 0.82em; color: #aaa; align-self: center; }
+  input[type=range] { width: 80px; }
+  #tooltip {
+    position: fixed; background: #1a1a3a; border: 1px solid #4a4a8a;
+    border-radius: 6px; padding: 6px 10px; font-size: 0.8em;
+    pointer-events: none; z-index: 100; display: none; line-height: 1.6;
+  }
+  #win-screen {
+    display: none; position: fixed; inset: 0;
+    background: #000000cc; align-items: center; justify-content: center;
+    z-index: 200; flex-direction: column; gap: 16px;
+  }
+  #win-screen h2 {
+    font-size: 2.5em; color: #ffd700;
+    text-shadow: 0 0 40px #ffd700; text-align: center;
+  }
+  #win-screen p { color: #ccc; font-size: 1.1em; text-align: center; }
+  #win-screen button { background: #ffd700; color: #000; font-size: 1em; padding: 10px 30px; }
+  #legend-bar {
+    display: flex; gap: 10px; font-size: 0.72em; color: #aaa;
+    margin: 4px 0; flex-wrap: wrap; justify-content: center;
+    align-items: center;
+  }
+  .legend-item { display: flex; align-items: center; gap: 3px; }
+  canvas.legend-icon { border: none; display: inline-block; vertical-align: middle; }
+  /* ===== intro ===== */
+  #intro-screen {
+    position: fixed; inset: 0;
+    background: #0a0a1a;
+    z-index: 300;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-start;
+    overflow-y: auto;
+    padding: 30px 20px;
+  }
+  #intro-screen.hidden { display: none; }
+  #intro-screen h1 {
+    font-size: 2.2em;
+    color: #ffd700;
+    text-shadow: 0 0 30px #ffd70080;
+    margin-bottom: 6px;
+    letter-spacing: 4px;
+  }
+  #intro-screen h2 {
+    color: #7eb8ff;
+    font-size: 1.15em;
+    margin: 18px 0 8px;
+    border-bottom: 1px solid #2a2a5a;
+    padding-bottom: 4px;
+  }
+  #intro-screen h2:first-of-type { margin-top: 10px; }
+  .intro-body {
+    max-width: 720px;
+    width: 100%;
+    line-height: 1.9;
+    font-size: 0.95em;
+  }
+  .intro-body p { margin: 6px 0; }
+  .intro-body strong { color: #ffd700; }
+  .intro-body em { color: #88ccff; font-style: normal; }
+  .intro-body ul { padding-left: 20px; }
+  .intro-body li { margin: 3px 0; }
+  .intro-demo {
+    display: flex; gap: 24px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    margin: 12px 0;
+  }
+  .intro-demo-canvas { flex-shrink: 0; }
+  .intro-demo-text { flex: 1; min-width: 260px; }
+  canvas.mini-map {
+    border: 2px solid #444;
+    display: block;
+  }
+  .god-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+    font-size: 0.9em;
+    margin: 8px 0;
+  }
+  .god-grid .god-icon { font-size: 1.2em; text-align: center; }
+  .god-grid .god-desc { line-height: 1.6; }
+  #btn-enter-game {
+    margin-top: 24px;
+    padding: 14px 48px;
+    background: linear-gradient(135deg, #2a7a2a, #1a5a1a);
+    color: #fff;
+    border: 2px solid #4a4;
+    border-radius: 10px;
+    font-size: 1.2em;
+    font-weight: bold;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: all 0.2s;
+  }
+  #btn-enter-game:hover { filter: brightness(1.3); transform: scale(1.05); box-shadow: 0 0 20px #4a48; }
+</style>
+</head>
+<body>
+
+<!-- ===== intro ===== -->
+<div id="intro-screen">
+  <h1>⚔ 世界征服 · 联盟争霸 ⚔</h1>
+  <div class="intro-body">
+
+    <h2>🗺 游戏是什么？</h2>
+    <p>一张<strong>精密世界地图</strong>被分成 200×100=2万格，陆地格属于国家，海洋格也可占领。国家组成联盟，联盟之间互相攻伐。<strong>只剩一个联盟存活时，游戏结束。</strong></p>
+    <p>你不需要操控任何国家——它们会自己打。你唯一的身份是<strong>上帝</strong>。</p>
+
+    <h2>📐 先看一个 4×4 迷你地图</h2>
+    <div class="intro-demo">
+      <div class="intro-demo-canvas">
+        <canvas id="intro-mini-map" class="mini-map" width="208" height="208"></canvas>
+      </div>
+      <div class="intro-demo-text">
+        <p>这是一个 4×4 的演示地图，有 <strong>4 个联盟</strong>（红🔴、蓝🔵、绿🟢、橙🟠），每个联盟 2 个国家。</p>
+        <p>地图分 <strong>6 种地形 + 海洋</strong>，每种地形有不同的<strong>图形标记</strong>：</p>
+        <ul>
+          <li><em>沃野</em>（绿底+亮点）：低防高产 3pt</li>
+          <li><em>荒漠</em>（沙底+暗点）：低防 0pt</li>
+          <li><em>丘陵</em>（棕底+三角）：高防低产 1pt</li>
+          <li><em>盆地</em>（深绿底+方块）：低防高产 3pt</li>
+          <li><em>高原</em>（黄褐底+十字）：高防 0pt</li>
+          <li><em>河流</em>（蓝绿底+横线）：低防高产 3pt</li>
+        </ul>
+        <p>海洋（深蓝底，无标记）也可占领（低防0pt），是扩张通道。</p>
+        <p>每格底部有一条<strong>血条</strong>（绿→黄→红），表示防御值。打掉防御 = 占领该格。</p>
+      </div>
+    </div>
+
+    <h2>⚡ 行动点 (AP) 怎么算？</h2>
+    <p>每个国家每回合获得行动点（AP），AP 决定了它能打多狠：</p>
+    <p style="text-align:center; font-size:1.05em; color:#ffd700; margin:8px 0;">
+      AP = max(1, 领土分 + (10 − 存活队友数) + 击杀数 × 2)
+    </p>
+    <ul>
+      <li><strong>领土分</strong>：你占的每格按地形加分（沃野/盆地/河流=3pt，丘陵=1pt，荒漠/高原/海洋=0pt）</li>
+      <li><strong>队友减益</strong>：队友越少，你个人分越高（寡头红利）</li>
+      <li><strong>击杀加成</strong>：每消灭一个敌国 +2 AP</li>
+      <li><strong>最低保底 1 AP</strong>：即使领土全无产出，也能磨血扩张</li>
+    </ul>
+    <p>行动顺序：<strong>AP 越低越先动</strong>——弱者先手，防止强者滚雪球。</p>
+
+    <h2>⚔ 战斗规则</h2>
+    <ul>
+      <li>AP ≥ 防御值 → <strong>占领</strong>！防御值重置为该地形的满值</li>
+      <li>AP &lt; 防御值 → <strong>磨血</strong>，扣掉相应防御，但格子还是别人的</li>
+    </ul>
+
+    <h2>🤝 联盟动态</h2>
+    <ul>
+      <li><strong>🥷 叛变</strong>：弱国被强国蚕食时，有概率叛变投靠敌对联盟。</li>
+      <li><strong>💥 分裂</strong>：联盟国家数超过 15 时，有概率分裂！</li>
+      <li><strong>🔥 叛乱/复国</strong>：被消灭的国家有概率在队友领土旁叛乱复国。</li>
+    </ul>
+
+    <h2>☀ 你的权力：上帝模式</h2>
+    <div class="god-grid">
+      <div class="god-icon">⚔</div><div class="god-desc"><strong>攻击加成</strong>：点击某国 → 它的攻击力翻倍，持续数回合</div>
+      <div class="god-icon">🛡</div><div class="god-desc"><strong>防御加成</strong>：点击某国 → 它的防御力翻倍，持续数回合</div>
+      <div class="god-icon">☄</div><div class="god-desc"><strong>陨石</strong>：点击地图 → 清空一片区域</div>
+      <div class="god-icon">🗡</div><div class="god-desc"><strong>策反</strong>：点击某国 → 强制叛变到最强敌对联盟</div>
+      <div class="god-icon">💥</div><div class="god-desc"><strong>裂解</strong>：点击某国 → 强制联盟分裂</div>
+      <div class="god-icon">🔥</div><div class="god-desc"><strong>叛乱</strong>：点击某国 → 强制复国</div>
+    </div>
+
+    <h2>🌍 正式地图：200×100 精密世界地图</h2>
+    <ul>
+      <li><strong>200×100 网格</strong> = 2万格，陆地约 8300 格，海洋约 11700 格</li>
+      <li>海岸线精细 4 倍，可清晰辨认七大洲轮廓</li>
+      <li>地形分布：沃野 5786 / 荒漠 616 / 丘陵 610 / 盆地 205 / 高原 630 / 河流 479 / 海洋 11674</li>
+      <li><strong>10 个联盟</strong>，每联盟 10 个国家，共 <strong>100 国</strong></li>
+      <li>开局每国在<strong>陆地</strong>（非海洋）随机占 1 格</li>
+    </ul>
+    <p style="text-align:center; color:#888; margin-top:8px;">点击下方按钮，开始你的上帝之旅 🚀</p>
+  </div>
+
+  <button id="btn-enter-game">⚔ 进入战场 ⚔</button>
+</div>
+
+<h1>⚔ 世界征服 · 联盟争霸 ⚔</h1>
+
+<div id="btn-area">
+  <button id="btn-start">▶ 开始游戏</button>
+  <button id="btn-step" disabled>→ 下一步行动</button>
+  <button id="btn-auto" disabled>⚡ 自动运行</button>
+  <button id="btn-stop">⏹ 退出自动</button>
+  <span style="border-left:1px solid #444;margin:0 4px;"></span>
+  <button id="btn-atk-buff">⚔ 攻击加成</button>
+  <button id="btn-def-buff">🛡 防御加成</button>
+  <button id="btn-meteor">☄ 陨石</button>
+  <button id="btn-betray">🗡 策反</button>
+  <button id="btn-split">💥 裂解</button>
+  <button id="btn-revolt">🔥 叛乱</button>
+  <button id="btn-reset">↩ 重置</button>
+  <span id="speed-label">速度: <span id="speed-val">500</span>ms</span>
+  <input type="range" id="speed-slider" min="20" max="2000" step="10" value="500">
+</div>
+
+<div id="legend-bar"></div>
+
+<div id="main-container">
+  <div id="map-area">
+    <div id="map-wrapper">
+      <canvas id="mapCanvas" width="800" height="400"></canvas>
+    </div>
+  </div>
+  <div id="sidebar">
+    <div class="panel" id="panel-status">
+      <h3>📊 当前状态</h3>
+      <div id="turn-info">等待开始...</div>
+    </div>
+    <div class="panel" id="panel-log">
+      <h3>📜 战报日志</h3>
+      <div id="log-box"></div>
+    </div>
+    <div class="panel" id="panel-rank">
+      <h3>🏳 联盟排行</h3>
+      <div id="rank-body">
+        <div id="rank-left">
+          <canvas id="pie-canvas" width="100" height="100"></canvas>
+          <div id="pie-legend" style="font-size:8px;line-height:1.5;"></div>
+        </div>
+        <div id="rank-right">
+          <div id="country-grid"></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel" id="panel-god">
+      <h3>☀ 上帝模式</h3>
+      <div id="god-info" style="font-size:0.82em;line-height:1.8;"></div>
+    </div>
+    <div class="panel" id="panel-alliance-list">
+      <h3>🏳 联盟排名</h3>
+      <div id="alliance-list" style="font-size:0.78em;line-height:1.6;overflow-y:auto;max-height:120px;"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<div id="win-screen">
+  <h2 id="win-title">🏆 胜利！</h2>
+  <p id="win-desc"></p>
+  <button onclick="document.getElementById('win-screen').style.display='none'">关闭</button>
+</div>
+
+<script>
+// ============================================================
+//  CONSTANTS
+// ============================================================
+const COLS = 200;
+const ROWS = 100;
+const CELL = 4;
+const ALLIANCES = 10;
+const COUNTRIES_PER_ALLIANCE = 10;
+const TOTAL_COUNTRIES = 100;
+const RANDOM_WEIGHT = 0.25;
+const REBELLION_BASE_CHANCE = 0.008;
+const REBELLION_INFLUENCE_SCALE = 0.015;
+
+const GOD_BUFF_DEFAULT_TURNS = 5;
+const METEOR_DEFAULT_RADIUS = 2;
+
+// Terrain: 0=ocean 1=fertile 2=desert 3=hills 4=basin 5=plateau 6=river
+const TERRAIN_NAMES = { 0:'海洋', 1:'沃野', 2:'荒漠', 3:'丘陵', 4:'盆地', 5:'高原', 6:'河流' };
+const TERRAIN_AP  = { 0:0, 1:3, 2:0, 3:1, 4:3, 5:0, 6:3 };
+const TERRAIN_DEF_EMPTY = { 0:1, 1:1, 2:1, 3:4, 4:1, 5:4, 6:1 };
+const TERRAIN_DEF_OWNED = { 0:2, 1:2, 2:2, 3:8, 4:2, 5:8, 6:2 };
+const TERRAIN_BG = { 0:'#0a1928', 1:'#2a4a1a', 2:'#4a3a1a', 3:'#3a2a1a', 4:'#1a3a2a', 5:'#5a4a2a', 6:'#1a3a4a' };
+// Marker color for each terrain (drawn on top of base color)
+const TERRAIN_MARKER_COLOR = {
+  0: null,
+  1: '#5aaa3a',
+  2: '#6a5a3a',
+  3: '#1a0a00',
+  4: '#0a4a2a',
+  5: '#7a6a3a',
+  6: '#3a7aaa',
+};
+
+const ALLIANCE_COLORS = [
+  '#e74c3c','#e67e22','#f1c40f','#2ecc71','#1abc9c',
+  '#3498db','#9b59b6','#e91e63','#00bcd4','#ff5722'
+];
+
+const SPLIT_STABLE_COUNT  = 15;
+const SPLIT_MAX_CHANCE    = 0.85;
+const SPLIT_MIN_RATIO     = 0.10;
+const SPLIT_MAX_RATIO     = 0.25;
+const SPLIT_MIN_COUNTRIES = 3;
+
+const EXTRA_COLORS = [
+  '#b0bec5','#a5d6a7','#ffcc80','#ef9a9a','#ce93d8',
+  '#80cbc4','#f48fb1','#ffe082','#80deea','#bcaaa4'
+];
+
+// ============================================================
+//  TERRAIN DATA (embedded by build script)
+// ============================================================
+__TERRAIN_DATA__
+
+// Parse terrain strings into numeric mask
+const TERRAIN_MASK = TERRAIN_STR.map(row => row.split('').map(Number));
+const PLAYABLE_CELL_COUNT = COLS * ROWS;
+const LAND_CELL_COUNT = TERRAIN_MASK.flat().filter(x => x !== 0).length;
+
+function getTerrain(r, c) {
+  if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return 0;
+  return TERRAIN_MASK[r][c];
+}
+function isPlayable(r, c) {
+  return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+}
+
+// ============================================================
+//  PRE-RENDER TERRAIN TILES (base color + marker pattern)
+// ============================================================
+const terrainTiles = [];
+function initTerrainTiles() {
+  for (let t = 0; t <= 6; t++) {
+    const tc = document.createElement('canvas');
+    tc.width = CELL;
+    tc.height = CELL;
+    const tctx = tc.getContext('2d');
+    // Base color
+    tctx.fillStyle = TERRAIN_BG[t];
+    tctx.fillRect(0, 0, CELL, CELL);
+    // Marker pattern
+    const mc = TERRAIN_MARKER_COLOR[t];
+    if (mc) {
+      tctx.fillStyle = mc;
+      switch (t) {
+        case 1: // fertile: two bright dots
+          tctx.fillRect(1, 0, 1, 1);
+          tctx.fillRect(2, 2, 1, 1);
+          break;
+        case 2: // desert: one dark dot
+          tctx.fillRect(1, 1, 1, 1);
+          break;
+        case 3: // hills: triangle shape
+          tctx.fillRect(1, 2, 2, 1);
+          tctx.fillRect(2, 1, 1, 1);
+          break;
+        case 4: // basin: center 2x2 darker
+          tctx.fillRect(1, 1, 2, 2);
+          break;
+        case 5: // plateau: cross/X (4 corners)
+          tctx.fillRect(0, 0, 1, 1);
+          tctx.fillRect(2, 2, 1, 1);
+          tctx.fillRect(0, 2, 1, 1);
+          tctx.fillRect(2, 0, 1, 1);
+          break;
+        case 6: // river: horizontal line
+          tctx.fillRect(0, 1, CELL, 1);
+          break;
+      }
+    }
+    terrainTiles[t] = tc;
+  }
+}
+
+// Draw a terrain tile at larger scale for legend
+function drawTerrainIcon(canvas, terrainCode, size) {
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = TERRAIN_BG[terrainCode];
+  ctx.fillRect(0, 0, size, size);
+  const mc = TERRAIN_MARKER_COLOR[terrainCode];
+  if (mc) {
+    ctx.fillStyle = mc;
+    const s = size;
+    switch (terrainCode) {
+      case 1: // fertile: dots
+        ctx.fillRect(s*0.2, s*0.1, s*0.15, s*0.15);
+        ctx.fillRect(s*0.55, s*0.5, s*0.15, s*0.15);
+        ctx.fillRect(s*0.7, s*0.2, s*0.1, s*0.1);
+        break;
+      case 2: // desert: dot
+        ctx.fillRect(s*0.3, s*0.3, s*0.2, s*0.2);
+        ctx.fillRect(s*0.65, s*0.6, s*0.15, s*0.15);
+        break;
+      case 3: // hills: triangle
+        ctx.beginPath();
+        ctx.moveTo(s*0.5, s*0.2);
+        ctx.lineTo(s*0.2, s*0.75);
+        ctx.lineTo(s*0.8, s*0.75);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 4: // basin: center square
+        ctx.fillRect(s*0.25, s*0.25, s*0.5, s*0.5);
+        break;
+      case 5: // plateau: cross/X
+        ctx.fillRect(s*0.1, s*0.1, s*0.15, s*0.15);
+        ctx.fillRect(s*0.75, s*0.75, s*0.15, s*0.15);
+        ctx.fillRect(s*0.1, s*0.75, s*0.15, s*0.15);
+        ctx.fillRect(s*0.75, s*0.1, s*0.15, s*0.15);
+        ctx.fillRect(s*0.42, s*0.42, s*0.16, s*0.16);
+        break;
+      case 6: // river: wavy lines
+        ctx.fillRect(0, s*0.3, s, s*0.12);
+        ctx.fillRect(0, s*0.6, s, s*0.12);
+        break;
+    }
+  }
+}
+
+// ============================================================
+//  GAME STATE
+// ============================================================
+let G = null;
+
+function createGame() {
+  const map = [];
+  for (let r = 0; r < ROWS; r++) {
+    map[r] = [];
+    for (let c = 0; c < COLS; c++) {
+      const terrain = TERRAIN_MASK[r][c];
+      map[r][c] = { terrain, owner: null, defLeft: TERRAIN_DEF_EMPTY[terrain] };
+    }
+  }
+
+  const ALLIANCE_NAMES = [
+    '华北','东北','华东沿海','华中','华南',
+    '西南','西北','港澳台','自治区','名都古邑',
+  ];
+
+  const alliances = [];
+  for (let i = 0; i < ALLIANCES; i++) {
+    alliances.push({
+      id: i, name: ALLIANCE_NAMES[i], color: ALLIANCE_COLORS[i],
+      eliminated: false, countries: [], killedByAlliance: {}, attackedByAlliance: {},
+    });
+  }
+
+  const COUNTRY_NAMES = [
+    '京','津','冀','晋','鲁','豫','石','唐','保','邯',
+    '辽','吉','黑','沈','哈','长','大','鞍','抚','齐',
+    '沪','苏','浙','闽','赣','宁','杭','合','福','厦',
+    '鄂','湘','汉','武','沙','株','潭','衡','岳','宜',
+    '粤','桂','琼','深','广','珠','汕','莞','佛','南',
+    '川','渝','黔','滇','藏','蓉','筑','昆','遵','丽',
+    '陕','甘','青','新','西','兰','银','乌','敦','喀',
+    '港','澳','台','北','高','嘉','竹','花','澎','金',
+    '蒙','壮','回','拉','呼','延','锡','海','赤','通',
+    '镐','汴','邺','洛','宛','彭','越','郢','临','平',
+  ];
+
+  const countries = [];
+  for (let i = 0; i < TOTAL_COUNTRIES; i++) {
+    const aid = Math.floor(i / COUNTRIES_PER_ALLIANCE);
+    countries.push({
+      id: i, allianceId: aid, name: COUNTRY_NAMES[i],
+      cells: [], eliminated: false, killCount: 0, actionPoints: 0,
+      peakCells: 1, killedBy: null, originalAllianceId: aid,
+      atkBuffTurns: 0, defBuffTurns: 0,
+    });
+    alliances[aid].countries.push(i);
+  }
+
+  // FIX #1: Place countries on LAND cells only (no ocean)
+  const landCells = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (TERRAIN_MASK[r][c] !== 0) landCells.push([r, c]);
+    }
+  }
+  shuffleArray(landCells);
+  for (let i = 0; i < TOTAL_COUNTRIES && i < landCells.length; i++) {
+    const [r, c] = landCells[i];
+    map[r][c].owner = i;
+    map[r][c].defLeft = TERRAIN_DEF_OWNED[TERRAIN_MASK[r][c]];
+    countries[i].cells.push([r, c]);
+  }
+
+  return {
+    map, alliances, countries,
+    turn: 0, phase: 'ready',
+    turnOrder: [], currentActorIdx: 0,
+    log: [], lastTurnTotalAP: Array(ALLIANCES).fill(0),
+    turnCaptureLog: {},
+    nextAllianceId: ALLIANCES,
+    godMode: { active: false, type: null, pendingBuffTurns: GOD_BUFF_DEFAULT_TURNS },
+  };
+}
+
+// ============================================================
+//  UTILITY
+// ============================================================
+function shuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+function getNeighbors(r, c) {
+  const nb = [];
+  if (r > 0) nb.push([r-1, c]);
+  if (r < ROWS-1) nb.push([r+1, c]);
+  if (c > 0) nb.push([r, c-1]);
+  if (c < COLS-1) nb.push([r, c+1]);
+  return nb;
+}
+function addLog(msg, type='info') {
+  G.log.push({ msg, type });
+  if (G.log.length > 300) G.log.shift();
+}
+
+// ============================================================
+//  ACTION POINTS  (FIX #2: minimum 1 AP)
+// ============================================================
+function calcActionPoints(country) {
+  if (country.eliminated) return 0;
+  const alliance = G.alliances[country.allianceId];
+  let territoryAP = 0;
+  for (const [r, c] of country.cells) {
+    territoryAP += TERRAIN_AP[TERRAIN_MASK[r][c]];
+  }
+  const aliveTeammates = alliance.countries.filter(cid => !G.countries[cid].eliminated).length;
+  const teamBonus = 10 - aliveTeammates;
+  const killBonus = country.killCount * 2;
+  return Math.max(1, territoryAP + teamBonus + killBonus);
+}
+
+function refreshAllActionPoints() {
+  for (const c of G.countries) c.actionPoints = calcActionPoints(c);
+}
+
+// ============================================================
+//  TURN ORDER
+// ============================================================
+function buildTurnOrder() {
+  const alive = G.countries.filter(c => !c.eliminated);
+  if (G.turn === 1) {
+    alive.sort((a, b) => {
+      if (a.allianceId !== b.allianceId) return a.allianceId - b.allianceId;
+      return a.id - b.id;
+    });
+  } else {
+    alive.sort((a, b) => {
+      const d = a.actionPoints - b.actionPoints;
+      if (d !== 0) return d;
+      return b.allianceId - a.allianceId;
+    });
+  }
+  G.turnOrder = alive.map(c => c.id);
+  G.currentActorIdx = 0;
+}
+
+// ============================================================
+//  AI: HATE + TARGET SELECTION
+// ============================================================
+function getHatedAlliances(country) {
+  const myAid = country.allianceId;
+  const enemies = [];
+  for (let i = 0; i < G.alliances.length; i++) {
+    if (i === myAid) continue;
+    if (G.alliances[i].eliminated) continue;
+    enemies.push(i);
+  }
+  const myA = G.alliances[myAid];
+  function hateScore(aid) {
+    const killed = myA.killedByAlliance[aid] || 0;
+    const attacked = myA.attackedByAlliance[aid] || 0;
+    const ap = G.lastTurnTotalAP[aid] || 0;
+    return killed * 1000 + attacked * 100 + ap;
+  }
+  enemies.sort((a, b) => hateScore(b) - hateScore(a));
+  return enemies;
+}
+
+function getAttackTargets(country) {
+  const myCells = new Set(country.cells.map(([r,c]) => r*COLS+c));
+  const hatedOrder = getHatedAlliances(country);
+  const hateRank = {};
+  hatedOrder.forEach((aid, idx) => { hateRank[aid] = idx; });
+
+  const seen = new Set();
+  const unique = [];
+  for (const [r, c] of country.cells) {
+    for (const [nr, nc] of getNeighbors(r, c)) {
+      const cell = G.map[nr][nc];
+      if (cell.owner === country.id) continue;
+      if (cell.owner !== null && G.countries[cell.owner].allianceId === country.allianceId) continue;
+      const key = nr*COLS+nc;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const aid = cell.owner !== null ? G.countries[cell.owner].allianceId : -1;
+      unique.push({ r: nr, c: nc, allianceId: aid, defLeft: cell.defLeft });
+    }
+  }
+  if (unique.length === 0) return unique;
+
+  const myAP = country.actionPoints;
+  const scored = unique.map(t => {
+    const isEmpty = t.allianceId < 0;
+    const aHate = isEmpty ? hatedOrder.length : (hateRank[t.allianceId] ?? 999);
+    const canCapture = t.defLeft <= myAP;
+    let score = 0;
+    if (!canCapture) {
+      score = 10000 + t.defLeft;
+    } else {
+      if (isEmpty) {
+        score = 500 + t.defLeft;
+      } else {
+        score = aHate * 10 + t.defLeft;
+      }
+    }
+    return { ...t, score };
+  });
+  scored.sort((a, b) => a.score - b.score);
+  return scored;
+}
+
+function pickTargetWithRandomness(targets, myAP) {
+  const affordable = targets.filter(t => t.defLeft <= myAP);
+  if (affordable.length === 0) return targets[0] || null;
+  if (Math.random() < RANDOM_WEIGHT) {
+    return affordable[Math.floor(Math.random() * affordable.length)];
+  }
+  return affordable[0];
+}
+
+// ============================================================
+//  ATTACK
+// ============================================================
+function attackCell(attacker, tr, tc) {
+  const ap = attacker.actionPoints;
+  if (ap <= 0) return;
+
+  const cell = G.map[tr][tc];
+  const defenderId = cell.owner;
+  const defender = defenderId !== null ? G.countries[defenderId] : null;
+  const defAid = defender ? defender.allianceId : null;
+
+  let effectiveDef = cell.defLeft;
+  if (defender && defender.defBuffTurns > 0) effectiveDef = cell.defLeft * 2;
+
+  if (defAid !== null) {
+    const defA = G.alliances[defAid];
+    defA.attackedByAlliance[attacker.allianceId] = (defA.attackedByAlliance[attacker.allianceId] || 0) + 1;
+  }
+
+  let damage, apSpent;
+  if (attacker.atkBuffTurns > 0) {
+    damage = Math.min(ap * 2, effectiveDef);
+    apSpent = Math.ceil(damage / 2);
+  } else {
+    damage = Math.min(ap, effectiveDef);
+    apSpent = damage;
+  }
+  cell.defLeft -= damage;
+  attacker.actionPoints -= apSpent;
+
+  if (cell.defLeft <= 0) {
+    cell.defLeft = 0;
+    const terrain = cell.terrain;
+    if (defender) {
+      defender.cells = defender.cells.filter(([r, c]) => !(r === tr && c === tc));
+    }
+    cell.owner = attacker.id;
+    cell.defLeft = TERRAIN_DEF_OWNED[terrain];
+    attacker.cells.push([tr, tc]);
+    if (attacker.cells.length > attacker.peakCells) attacker.peakCells = attacker.cells.length;
+
+    if (defender && defender.allianceId !== attacker.allianceId) {
+      if (!G.turnCaptureLog) G.turnCaptureLog = {};
+      const defIdStr = String(defender.id);
+      if (!G.turnCaptureLog[defIdStr]) G.turnCaptureLog[defIdStr] = {};
+      const atkIdStr = String(attacker.id);
+      G.turnCaptureLog[defIdStr][atkIdStr] = (G.turnCaptureLog[defIdStr][atkIdStr] || 0) + 1;
+    }
+
+    if (defender && defender.cells.length === 0) {
+      defender.eliminated = true;
+      defender.killedBy = attacker.id;
+      attacker.killCount += 1;
+      addLog(`💀 ${defender.name} 被消灭！`, 'kill');
+      const defA = G.alliances[defender.allianceId];
+      defA.killedByAlliance[attacker.allianceId] = (defA.killedByAlliance[attacker.allianceId] || 0) + 1;
+      if (defA.countries.every(cid => G.countries[cid].eliminated)) {
+        defA.eliminated = true;
+        addLog(`🏳 ${defA.name} 全军覆没！`, 'kill');
+      }
+    }
+  }
+}
+
+// ============================================================
+//  AI TURN
+// ============================================================
+function doCountryTurn(countryId) {
+  const country = G.countries[countryId];
+  if (country.eliminated) return;
+
+  country.actionPoints = calcActionPoints(country);
+  if (country.actionPoints <= 0) return;
+
+  let actions = 0;
+  const maxActions = 800;
+
+  while (country.actionPoints > 0 && actions++ < maxActions) {
+    const targets = getAttackTargets(country);
+    if (targets.length === 0) break;
+
+    const target = pickTargetWithRandomness(targets, country.actionPoints);
+    if (!target) break;
+
+    const realDefLeft = G.map[target.r][target.c].defLeft;
+    const canCapture = realDefLeft <= country.actionPoints;
+    if (!canCapture) {
+      const cheapest = targets.reduce((best, t) =>
+        G.map[t.r][t.c].defLeft < G.map[best.r][best.c].defLeft ? t : best, targets[0]);
+      if (country.actionPoints > 0 && G.map[cheapest.r][cheapest.c].defLeft > 0) {
+        attackCell(country, cheapest.r, cheapest.c);
+      }
+      break;
+    }
+    attackCell(country, target.r, target.c);
+  }
+}
+
+// ============================================================
+//  BETRAYAL
+// ============================================================
+function getBetrayalIndex(country) {
+  const current = Math.max(1, country.cells.length);
+  const decline = country.peakCells / current;
+  const aliveInAlliance = G.alliances[country.allianceId].countries
+    .filter(cid => !G.countries[cid].eliminated)
+    .map(cid => G.countries[cid])
+    .sort((a, b) => b.cells.length - a.cells.length);
+  let rank = 0;
+  for (let i = 0; i < aliveInAlliance.length; i++) {
+    if (aliveInAlliance[i].id === country.id) { rank = i; break; }
+  }
+  const weakness = (rank + 1) / aliveInAlliance.length;
+  return decline * weakness * weakness;
+}
+
+function checkBetrayals() {
+  if (!G.turnCaptureLog) return;
+  const log = G.turnCaptureLog;
+  for (const defIdStr in log) {
+    const defId = parseInt(defIdStr);
+    const defender = G.countries[defId];
+    if (defender.eliminated) continue;
+    const defA = G.alliances[defender.allianceId];
+    const aliveInDefA = defA.countries.filter(cid => !G.countries[cid].eliminated).length;
+    if (aliveInDefA <= 1) continue;
+
+    const captured = log[defIdStr];
+    let bestAtkId = null, bestAtkCells = 0;
+    for (const atkIdStr in captured) {
+      const atkId = parseInt(atkIdStr);
+      const attacker = G.countries[atkId];
+      if (attacker.allianceId === defender.allianceId) continue;
+      if (attacker.eliminated) continue;
+      if (attacker.cells.length > bestAtkCells) { bestAtkCells = attacker.cells.length; bestAtkId = atkId; }
+    }
+    if (bestAtkId === null) continue;
+
+    const defCells = Math.max(1, defender.cells.length);
+    if (defCells >= bestAtkCells * 0.1) continue;
+
+    const betrayIndex = getBetrayalIndex(defender);
+    const baseChance = 0.12;
+    const scale = 0.25;
+    const chance = Math.min(0.95, baseChance + betrayIndex * scale);
+    if (Math.random() >= chance) continue;
+
+    const newAid = G.countries[bestAtkId].allianceId;
+    const oldAname = defA.name;
+    defA.countries = defA.countries.filter(cid => cid !== defId);
+    defender.allianceId = newAid;
+    G.alliances[newAid].countries.push(defId);
+    addLog(`🥷 ${defender.name}(${oldAname}) 叛变加入 ${G.alliances[newAid].name}！(指数:${betrayIndex.toFixed(2)},概率:${(chance*100).toFixed(0)}%)`, 'kill');
+  }
+  G.turnCaptureLog = {};
+}
+
+// ============================================================
+//  SPLIT
+// ============================================================
+function checkSplits() {
+  const allianceSnapshot = [...G.alliances];
+  for (const alliance of allianceSnapshot) {
+    if (alliance.eliminated) continue;
+    const aliveMembers = alliance.countries.filter(cid => !G.countries[cid].eliminated);
+    const count = aliveMembers.length;
+    if (count <= SPLIT_STABLE_COUNT) continue;
+
+    const excess = count - SPLIT_STABLE_COUNT;
+    const chance = Math.min(SPLIT_MAX_CHANCE, 1 - Math.pow(0.88, excess));
+    if (Math.random() >= chance) continue;
+
+    const totalAP = aliveMembers.reduce((s, cid) => s + G.countries[cid].actionPoints, 0);
+    const sorted = [...aliveMembers].sort((a, b) => G.countries[a].actionPoints - G.countries[b].actionPoints);
+    const ratio = SPLIT_MIN_RATIO + Math.random() * (SPLIT_MAX_RATIO - SPLIT_MIN_RATIO);
+    const targetAP = totalAP * ratio;
+
+    let splitIds = [];
+    let accAP = 0;
+    for (const cid of sorted) {
+      splitIds.push(cid);
+      accAP += G.countries[cid].actionPoints;
+      if (splitIds.length >= SPLIT_MIN_COUNTRIES && accAP >= targetAP) break;
+    }
+    if (splitIds.length < SPLIT_MIN_COUNTRIES) {
+      for (const cid of sorted) { if (!splitIds.includes(cid)) splitIds.push(cid); if (splitIds.length >= SPLIT_MIN_COUNTRIES) break; }
+    }
+    if (splitIds.length >= aliveMembers.length) splitIds = splitIds.slice(0, aliveMembers.length - 1);
+    if (splitIds.length === 0) continue;
+
+    const newId = G.nextAllianceId++;
+    const colorIdx = newId % (ALLIANCE_COLORS.length + EXTRA_COLORS.length);
+    const newColor = colorIdx < ALLIANCE_COLORS.length ? ALLIANCE_COLORS[colorIdx] : EXTRA_COLORS[colorIdx - ALLIANCE_COLORS.length];
+    const newName = `${alliance.name}·分`;
+    const newAlliance = { id: newId, name: newName, color: newColor, eliminated: false, countries: [], killedByAlliance: {}, attackedByAlliance: {} };
+    G.alliances.push(newAlliance);
+    while (G.lastTurnTotalAP.length <= newId) G.lastTurnTotalAP.push(0);
+
+    for (const cid of splitIds) {
+      alliance.countries = alliance.countries.filter(c => c !== cid);
+      G.countries[cid].allianceId = newId;
+      newAlliance.countries.push(cid);
+    }
+
+    const deadMembers = alliance.countries.filter(cid => G.countries[cid].eliminated);
+    if (deadMembers.length > 0) {
+      const dr = splitIds.length / (splitIds.length + (alliance.countries.filter(cid => !G.countries[cid].eliminated).length));
+      const deadToSplit = Math.round(deadMembers.length * dr);
+      const shuffledDead = [...deadMembers];
+      shuffleArray(shuffledDead);
+      for (let i = 0; i < deadToSplit && i < shuffledDead.length; i++) {
+        const cid = shuffledDead[i];
+        alliance.countries = alliance.countries.filter(c => c !== cid);
+        G.countries[cid].allianceId = newId;
+        newAlliance.countries.push(cid);
+      }
+    }
+    addLog(`💥 ${alliance.name} 发生分裂！${splitIds.length}国独立为 [${newName}]！(概率:${(chance*100).toFixed(0)}%)`, 'kill');
+  }
+}
+
+// ============================================================
+//  REBELLION
+// ============================================================
+function getRebellionIndex(country) { return Math.floor(Math.sqrt(country.killCount)); }
+
+function checkRebellions() {
+  const eliminated = G.countries.filter(c => c.eliminated && c.peakCells > 0);
+  for (const country of eliminated) {
+    let influence = country.peakCells;
+    if (country.killedBy !== null) {
+      const killer = G.countries[country.killedBy];
+      if (killer) influence += getRebellionIndex(killer);
+    }
+    const chance = REBELLION_BASE_CHANCE + influence * REBELLION_INFLUENCE_SCALE;
+    if (Math.random() >= chance) continue;
+
+    let allyCells = [];
+    const currentAlliance = G.alliances[country.allianceId];
+    for (const cid of currentAlliance.countries) {
+      if (G.countries[cid].eliminated) continue;
+      for (const [r, c] of G.countries[cid].cells) allyCells.push([r, c]);
+    }
+    if (allyCells.length === 0) {
+      for (const a of G.alliances) {
+        if (a.eliminated) continue;
+        const hasKin = a.countries.some(cid => !G.countries[cid].eliminated && G.countries[cid].originalAllianceId === country.originalAllianceId);
+        if (!hasKin) continue;
+        for (const cid of a.countries) { if (G.countries[cid].eliminated) continue; for (const [r, c] of G.countries[cid].cells) allyCells.push([r, c]); }
+      }
+    }
+    if (allyCells.length === 0) continue;
+
+    const bloodlineAidSet = new Set();
+    for (const a of G.alliances) {
+      if (a.eliminated) continue;
+      if (a.countries.some(cid => !G.countries[cid].eliminated && G.countries[cid].originalAllianceId === country.originalAllianceId)) bloodlineAidSet.add(a.id);
+    }
+    const candidateSet = new Set();
+    for (const [r, c] of allyCells) {
+      for (const [nr, nc] of getNeighbors(r, c)) {
+        const cell = G.map[nr][nc];
+        if (cell.owner !== null && bloodlineAidSet.has(G.countries[cell.owner].allianceId)) continue;
+        candidateSet.add(nr*COLS+nc);
+      }
+    }
+    if (candidateSet.size === 0) continue;
+
+    const candidates = [...candidateSet].map(k => [Math.floor(k/COLS), k%COLS]);
+    shuffleArray(candidates);
+    const minReclaim = Math.max(1, Math.floor(country.peakCells * 0.5));
+    const maxReclaim = Math.min(Math.floor(country.peakCells * 2.5), candidates.length);
+    const reclaimCount = minReclaim + Math.floor(Math.random() * Math.max(1, maxReclaim - minReclaim + 1));
+    let reclaimed = 0;
+
+    for (const [r, c] of candidates) {
+      if (reclaimed >= reclaimCount) break;
+      const cell = G.map[r][c];
+      if (cell.owner !== null) {
+        const prevOwner = G.countries[cell.owner];
+        prevOwner.cells = prevOwner.cells.filter(([pr, pc]) => !(pr === r && pc === c));
+        if (prevOwner.cells.length > prevOwner.peakCells) prevOwner.peakCells = prevOwner.cells.length;
+        if (prevOwner.cells.length === 0) {
+          prevOwner.eliminated = true;
+          addLog(`💀 ${prevOwner.name} 因叛乱失去所有领土！`, 'kill');
+          const prevA = G.alliances[prevOwner.allianceId];
+          if (prevA.countries.every(cid => G.countries[cid].eliminated)) { prevA.eliminated = true; addLog(`🏳 ${prevA.name} 因叛乱全军覆没！`, 'kill'); }
+        }
+      }
+      cell.owner = country.id;
+      cell.defLeft = TERRAIN_DEF_OWNED[cell.terrain];
+      country.cells.push([r, c]);
+      reclaimed++;
+    }
+    if (reclaimed > 0) {
+      country.eliminated = false;
+      country.killedBy = null;
+      const alliance = G.alliances[country.allianceId];
+      if (alliance.eliminated) { alliance.eliminated = false; addLog(`🔥 ${alliance.name} 因叛乱复国！`, 'info'); }
+      addLog(`🔥 ${country.name} 叛乱复国！收回 ${reclaimed} 格领土 (峰值:${country.peakCells})`, 'kill');
+    }
+  }
+}
+
+// ============================================================
+//  TURN MANAGEMENT
+// ============================================================
+function startTurn() {
+  G.turn++;
+  for (const c of G.countries) {
+    if (c.atkBuffTurns > 0) c.atkBuffTurns--;
+    if (c.defBuffTurns > 0) c.defBuffTurns--;
+  }
+  checkRebellions();
+  checkSplits();
+  refreshAllActionPoints();
+  buildTurnOrder();
+  for (const a of G.alliances) {
+    const total = a.countries.filter(cid => !G.countries[cid].eliminated).reduce((s, cid) => s + G.countries[cid].actionPoints, 0);
+    G.lastTurnTotalAP[a.id] = total;
+  }
+  addLog(`=== 第 ${G.turn} 回合开始，行动序列 ${G.turnOrder.length} 国 ===`, 'turn');
+}
+
+function endTurn() {
+  checkBetrayals();
+  const alive = G.alliances.filter(a => !a.eliminated);
+  if (alive.length === 1) {
+    G.phase = 'finished';
+    addLog(`🏆 ${alive[0].name} 统一世界！`, 'turn');
+    showWin(alive[0]);
+    return true;
+  }
+  return false;
+}
+
+function stepOne() {
+  if (G.phase !== 'running') return false;
+  if (G.currentActorIdx >= G.turnOrder.length) {
+    if (endTurn()) return false;
+    startTurn();
+    return true;
+  }
+  doCountryTurn(G.turnOrder[G.currentActorIdx]);
+  G.currentActorIdx++;
+  return true;
+}
+
+function showWin(winner) {
+  const ws = document.getElementById('win-screen');
+  document.getElementById('win-title').textContent = `🏆 ${winner.name} 统一世界！`;
+  const owned = winner.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+  document.getElementById('win-desc').textContent = `经过 ${G.turn} 回合，征服了 ${owned}/${LAND_CELL_COUNT} 格陆地领土。`;
+  ws.style.display = 'flex';
+  stopAuto();
+}
+
+// ============================================================
+//  RENDERING  (FIX #3: terrain pattern tiles + ownership overlay)
+// ============================================================
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+
+function hexAlpha(hex, alpha) {
+  const r = parseInt(hex.slice(1,3), 16);
+  const g = parseInt(hex.slice(3,5), 16);
+  const b = parseInt(hex.slice(5,7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = G.map[r][c];
+      const x = c * CELL, y = r * CELL;
+
+      // Draw terrain tile (pre-rendered with marker pattern)
+      ctx.drawImage(terrainTiles[cell.terrain], x, y);
+
+      // Ownership overlay
+      if (cell.owner !== null) {
+        const col = G.alliances[G.countries[cell.owner].allianceId].color;
+        ctx.fillStyle = hexAlpha(col, 0.62);
+        ctx.fillRect(x, y, CELL, CELL);
+
+        // Defense bar (1px at bottom)
+        const maxDef = TERRAIN_DEF_OWNED[cell.terrain];
+        const pct = cell.defLeft / maxDef;
+        ctx.fillStyle = pct > 0.5 ? '#00cc44' : pct > 0.25 ? '#ffaa00' : '#ff3300';
+        ctx.fillRect(x, y + CELL - 1, CELL * pct, 1);
+      }
+    }
+  }
+
+  // Highlight current actor
+  if (G && G.phase === 'running' && G.currentActorIdx < G.turnOrder.length) {
+    const actor = G.countries[G.turnOrder[G.currentActorIdx]];
+    if (!actor.eliminated) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      for (const [r, c] of actor.cells) {
+        ctx.strokeRect(c*CELL+0.5, r*CELL+0.5, CELL-1, CELL-1);
+      }
+    }
+  }
+}
+
+// ============================================================
+//  UI UPDATES
+// ============================================================
+function updateTurnInfo() {
+  const alive = G.countries.filter(c => !c.eliminated).length;
+  const aliveA = G.alliances.filter(a => !a.eliminated).length;
+  let actorName = '-';
+  if (G.phase === 'running' && G.currentActorIdx < G.turnOrder.length) {
+    actorName = G.countries[G.turnOrder[G.currentActorIdx]].name;
+  }
+  document.getElementById('turn-info').innerHTML =
+    `回合: <span>${G.turn}</span> | 存活: <span>${alive}</span>/${TOTAL_COUNTRIES}<br>` +
+    `联盟: <span>${aliveA}</span> | 行动: <span>${actorName}</span><br>` +
+    `进度: <span>${G.currentActorIdx}</span>/${G.turnOrder.length}`;
+}
+
+function updateAllianceList() {
+  const sorted = [...G.alliances].sort((a, b) => {
+    const aCells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    const bCells = b.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    return bCells - aCells;
+  });
+
+  // Pie chart
+  const pieCanvas = document.getElementById('pie-canvas');
+  const pieCtx = pieCanvas.getContext('2d');
+  const W = pieCanvas.width, H = pieCanvas.height;
+  const cx = W / 2, cy = H / 2;
+  const outerR = Math.min(cx, cy) - 4;
+  const innerR = outerR * 0.50;
+  pieCtx.clearRect(0, 0, W, H);
+
+  const aliveAlliances = sorted.filter(a => !a.eliminated);
+  const totalCells = aliveAlliances.reduce((s, a) => s + a.countries.reduce((ss, cid) => ss + G.countries[cid].cells.length, 0), 0);
+
+  if (totalCells > 0) {
+    let startAngle = -Math.PI / 2;
+    for (const a of aliveAlliances) {
+      const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+      if (cells === 0) continue;
+      const sliceAngle = (cells / totalCells) * Math.PI * 2;
+      pieCtx.beginPath();
+      pieCtx.moveTo(cx + innerR * Math.cos(startAngle), cy + innerR * Math.sin(startAngle));
+      pieCtx.arc(cx, cy, outerR, startAngle, startAngle + sliceAngle);
+      pieCtx.arc(cx, cy, innerR, startAngle + sliceAngle, startAngle, true);
+      pieCtx.closePath();
+      pieCtx.fillStyle = a.color;
+      pieCtx.fill();
+      pieCtx.strokeStyle = '#0d0d1a';
+      pieCtx.lineWidth = 1;
+      pieCtx.stroke();
+      startAngle += sliceAngle;
+    }
+  }
+  pieCtx.fillStyle = '#ccc';
+  pieCtx.font = 'bold 9px sans-serif';
+  pieCtx.textAlign = 'center';
+  pieCtx.textBaseline = 'middle';
+  pieCtx.fillText(`T${G.turn}`, cx, cy - 4);
+  pieCtx.font = '7px sans-serif';
+  pieCtx.fillStyle = '#888';
+  pieCtx.fillText(`${aliveAlliances.length}盟`, cx, cy + 6);
+
+  // Legend
+  const legendEl = document.getElementById('pie-legend');
+  legendEl.innerHTML = sorted.filter(a => !a.eliminated).map(a => {
+    const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    const pct = totalCells > 0 ? (cells / totalCells * 100).toFixed(0) : 0;
+    return `<span style="display:inline-block;margin-right:4px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${a.color};vertical-align:middle;margin-right:2px;"></span>${a.name}${pct}%</span>`;
+  }).join('');
+
+  // Country grid
+  const gridEl = document.getElementById('country-grid');
+  const aliveCountries = G.countries.filter(c => !c.eliminated).sort((a, b) => b.actionPoints - a.actionPoints || b.cells.length - a.cells.length);
+  const deadCountries = G.countries.filter(c => c.eliminated);
+  const allSorted = [...aliveCountries, ...deadCountries];
+  let html = '';
+  for (const c of allSorted) {
+    const alliance = G.alliances[c.allianceId];
+    const bgColor = c.eliminated ? '#222' : alliance.color;
+    const cls = c.eliminated ? 'cg-cell cg-dead' : 'cg-cell';
+    html += `<div class="${cls}" style="background:${bgColor};" title="${c.name}(${alliance.name}) AP:${c.actionPoints} 领土:${c.cells.length}格">${c.name}</div>`;
+  }
+  gridEl.innerHTML = html;
+
+  // Alliance list
+  const listEl = document.getElementById('alliance-list');
+  listEl.innerHTML = sorted.map(a => {
+    const cells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+    const aliveCount = a.countries.filter(cid => !G.countries[cid].eliminated).length;
+    const cls = a.eliminated ? 'alliance-list-row alliance-list-eliminated' : 'alliance-list-row';
+    return `<div class="${cls}"><div class="alliance-list-dot" style="background:${a.color};"></div><span class="alliance-list-name">${a.name}</span><span class="alliance-list-stats">${aliveCount}国 ${cells}格</span></div>`;
+  }).join('');
+}
+
+function updateLog() {
+  const box = document.getElementById('log-box');
+  const entries = G.log.slice(-120).reverse();
+  box.innerHTML = entries.map(e => `<div class="log-entry log-${e.type}">${e.msg}</div>`).join('');
+}
+
+function updateAll() { render(); updateTurnInfo(); updateAllianceList(); updateLog(); updateGodPanel(); }
+
+// ============================================================
+//  GOD MODE
+// ============================================================
+let godState = { mode: null, meteorRadius: METEOR_DEFAULT_RADIUS, buffTurns: GOD_BUFF_DEFAULT_TURNS };
+
+function updateGodPanel() {
+  const info = document.getElementById('god-info');
+  if (!G) { info.innerHTML = '<i>等待游戏开始...</i>'; return; }
+  let html = '';
+  const buffs = G.countries.filter(c => c.atkBuffTurns > 0 || c.defBuffTurns > 0);
+  if (buffs.length > 0) {
+    html += '<b>📌 进行中的加成:</b><br>';
+    for (const c of buffs) {
+      const a = G.alliances[c.allianceId];
+      if (c.atkBuffTurns > 0) html += `⚔ ${c.name}(${a.name}) 攻击 ${c.atkBuffTurns}回<br>`;
+      if (c.defBuffTurns > 0) html += `🛡 ${c.name}(${a.name}) 防御 ${c.defBuffTurns}回<br>`;
+    }
+  } else {
+    html += '<i>暂无加成</i><br>';
+  }
+  html += `<br><b>陨石半径:</b> ${godState.meteorRadius} <input type="range" id="meteor-radius" min="1" max="8" value="${godState.meteorRadius}" style="width:80px;vertical-align:middle;">`;
+  html += `<br><b>加成回合:</b> <input type="range" id="buff-turns" min="1" max="20" value="${godState.buffTurns}" style="width:80px;vertical-align:middle;"> <span id="buff-turns-val">${godState.buffTurns}</span>`;
+  info.innerHTML = html;
+  setTimeout(() => {
+    const mr = document.getElementById('meteor-radius');
+    if (mr) mr.oninput = () => { godState.meteorRadius = parseInt(mr.value); updateGodPanel(); };
+    const bt = document.getElementById('buff-turns');
+    if (bt) bt.oninput = () => { godState.buffTurns = parseInt(bt.value); document.getElementById('buff-turns-val').textContent = bt.value; };
+  }, 0);
+}
+
+canvas.addEventListener('click', (e) => {
+  if (!G || G.phase === 'ready' || G.phase === 'finished') return;
+  if (!godState.mode) return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const gc = Math.floor((e.clientX - rect.left) * scaleX / CELL);
+  const gr = Math.floor((e.clientY - rect.top) * scaleY / CELL);
+  if (gr < 0 || gr >= ROWS || gc < 0 || gc >= COLS) return;
+  if (!isPlayable(gr, gc)) return;
+
+  if (godState.mode === 'atk' || godState.mode === 'def') {
+    const cell = G.map[gr][gc];
+    if (cell.owner === null) return;
+    const country = G.countries[cell.owner];
+    if (country.eliminated) return;
+    if (godState.mode === 'atk') {
+      country.atkBuffTurns = Math.max(country.atkBuffTurns, godState.buffTurns);
+      addLog(`☀ 上帝赐福 ${country.name} 攻击加成 ${godState.buffTurns} 回合！`, 'info');
+    } else {
+      country.defBuffTurns = Math.max(country.defBuffTurns, godState.buffTurns);
+      addLog(`☀ 上帝赐福 ${country.name} 防御加成 ${godState.buffTurns} 回合！`, 'info');
+    }
+    updateGodPanel(); updateAll();
+  } else if (godState.mode === 'meteor') {
+    let cleared = 0;
+    for (let dr = -godState.meteorRadius; dr <= godState.meteorRadius; dr++) {
+      for (let dc = -godState.meteorRadius; dc <= godState.meteorRadius; dc++) {
+        const nr = gr + dr, nc = gc + dc;
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+        const cell = G.map[nr][nc];
+        if (cell.owner !== null) {
+          const prevOwner = G.countries[cell.owner];
+          prevOwner.cells = prevOwner.cells.filter(([pr, pc]) => !(pr === nr && pc === nc));
+          if (prevOwner.cells.length > prevOwner.peakCells) prevOwner.peakCells = prevOwner.cells.length;
+          cell.owner = null;
+          cell.defLeft = TERRAIN_DEF_EMPTY[cell.terrain];
+          cleared++;
+          if (prevOwner.cells.length === 0 && !prevOwner.eliminated) {
+            prevOwner.eliminated = true;
+            addLog(`💀 ${prevOwner.name} 被陨石毁灭！`, 'kill');
+            const prevA = G.alliances[prevOwner.allianceId];
+            if (prevA.countries.every(cid => G.countries[cid].eliminated)) { prevA.eliminated = true; addLog(`🏳 ${prevA.name} 全军覆没！`, 'kill'); }
+          }
+        }
+      }
+    }
+    addLog(`☄ 陨石撞击 [${gr},${gc}] 半径${godState.meteorRadius}，清空 ${cleared} 格！`, 'info');
+    updateGodPanel(); updateAll();
+  } else if (godState.mode === 'betray') {
+    const cell = G.map[gr][gc];
+    if (cell.owner === null) return;
+    const country = G.countries[cell.owner];
+    if (country.eliminated) return;
+    const oldAid = country.allianceId;
+    const oldA = G.alliances[oldAid];
+    let bestAid = -1, bestCells = 0;
+    for (const a of G.alliances) {
+      if (a.eliminated || a.id === oldAid) continue;
+      const aCells = a.countries.reduce((s, cid) => s + G.countries[cid].cells.length, 0);
+      if (aCells > bestCells) { bestCells = aCells; bestAid = a.id; }
+    }
+    if (bestAid === -1) { addLog(`☀ 策反失败：没有可投靠的联盟`, 'info'); return; }
+    const aliveInOld = oldA.countries.filter(cid => !G.countries[cid].eliminated).length;
+    if (aliveInOld <= 1) { addLog(`☀ 策反失败：${country.name}是${oldA.name}最后的国家`, 'info'); return; }
+    oldA.countries = oldA.countries.filter(cid => cid !== country.id);
+    country.allianceId = bestAid;
+    G.alliances[bestAid].countries.push(country.id);
+    addLog(`🗡 上帝策反！${country.name}(${oldA.name}) → ${G.alliances[bestAid].name}！`, 'kill');
+    updateAll();
+  } else if (godState.mode === 'revolt') {
+    const cell = G.map[gr][gc];
+    if (cell.owner === null) return;
+    const clickedCountry = G.countries[cell.owner];
+    const alliance = G.alliances[clickedCountry.allianceId];
+    const bloodline = clickedCountry.originalAllianceId;
+    let eliminated = alliance.countries.map(cid => G.countries[cid]).filter(c => c.eliminated);
+    if (eliminated.length === 0) {
+      for (const a of G.alliances) {
+        if (a.id === alliance.id || a.eliminated) continue;
+        const aElim = a.countries.map(cid => G.countries[cid]).filter(c => c.eliminated && c.originalAllianceId === bloodline);
+        eliminated.push(...aElim);
+      }
+    }
+    if (eliminated.length === 0) { addLog(`☀ 叛乱失败：没有同血统已消灭国家`, 'info'); return; }
+    const uniqueElim = [...new Map(eliminated.map(c => [c.id, c])).values()];
+    const target = uniqueElim.sort((a, b) => b.peakCells - a.peakCells)[0];
+    let allyCells = [];
+    for (const cid of alliance.countries) { if (G.countries[cid].eliminated) continue; for (const [r, c] of G.countries[cid].cells) allyCells.push([r, c]); }
+    if (allyCells.length === 0) {
+      for (const a of G.alliances) {
+        if (a.eliminated || a.id === alliance.id) continue;
+        const hasKin = a.countries.some(cid => !G.countries[cid].eliminated && G.countries[cid].originalAllianceId === bloodline);
+        if (!hasKin) continue;
+        for (const cid of a.countries) { if (G.countries[cid].eliminated) continue; for (const [r, c] of G.countries[cid].cells) allyCells.push([r, c]); }
+      }
+    }
+    if (allyCells.length === 0) { addLog(`☀ 叛乱失败：无存活领土作基地`, 'info'); return; }
+    const bloodlineAidSet = new Set();
+    for (const a of G.alliances) { if (a.eliminated) continue; if (a.countries.some(cid => !G.countries[cid].eliminated && G.countries[cid].originalAllianceId === bloodline)) bloodlineAidSet.add(a.id); }
+    const candidateSet = new Set();
+    for (const [r, c] of allyCells) {
+      for (const [nr, nc] of getNeighbors(r, c)) {
+        const nbCell = G.map[nr][nc];
+        if (nbCell.owner !== null && bloodlineAidSet.has(G.countries[nbCell.owner].allianceId)) continue;
+        candidateSet.add(nr*COLS+nc);
+      }
+    }
+    if (candidateSet.size === 0) { addLog(`☀ 叛乱失败：周围无可夺领土`, 'info'); return; }
+    const candidates = [...candidateSet].map(k => [Math.floor(k/COLS), k%COLS]);
+    shuffleArray(candidates);
+    const minReclaim = Math.max(1, Math.floor(target.peakCells * 0.5));
+    const maxReclaim = Math.min(Math.floor(target.peakCells * 2.0), candidates.length);
+    const reclaimCount = minReclaim + Math.floor(Math.random() * Math.max(1, maxReclaim - minReclaim + 1));
+    let reclaimed = 0;
+    for (const [r, c] of candidates) {
+      if (reclaimed >= reclaimCount) break;
+      const nbCell = G.map[r][c];
+      if (nbCell.owner !== null) {
+        const prevOwner = G.countries[nbCell.owner];
+        prevOwner.cells = prevOwner.cells.filter(([pr, pc]) => !(pr === r && pc === c));
+        if (prevOwner.cells.length === 0 && !prevOwner.eliminated) {
+          prevOwner.eliminated = true;
+          addLog(`💀 ${prevOwner.name} 因叛乱失去所有领土！`, 'kill');
+          const prevA = G.alliances[prevOwner.allianceId];
+          if (prevA.countries.every(cid => G.countries[cid].eliminated)) { prevA.eliminated = true; addLog(`🏳 ${prevA.name} 因叛乱全军覆没！`, 'kill'); }
+        }
+      }
+      nbCell.owner = target.id;
+      nbCell.defLeft = TERRAIN_DEF_OWNED[nbCell.terrain];
+      target.cells.push([r, c]);
+      reclaimed++;
+    }
+    if (reclaimed > 0) {
+      target.eliminated = false;
+      target.killedBy = null;
+      const targetAlliance = G.alliances[target.allianceId];
+      if (targetAlliance.eliminated) { targetAlliance.eliminated = false; addLog(`🔥 ${targetAlliance.name} 因上帝叛乱复国！`, 'info'); }
+      addLog(`🔥 上帝叛乱！${target.name}(${targetAlliance.name}) 复国，收回 ${reclaimed} 格！`, 'kill');
+    }
+    updateAll();
+  } else if (godState.mode === 'split') {
+    const cell = G.map[gr][gc];
+    if (cell.owner === null) return;
+    const country = G.countries[cell.owner];
+    const alliance = G.alliances[country.allianceId];
+    const aliveMembers = alliance.countries.filter(cid => !G.countries[cid].eliminated);
+    if (aliveMembers.length < 4) { addLog(`☀ 裂解失败：${alliance.name}存活国家不足4`, 'info'); return; }
+    const sorted = [...aliveMembers].sort((a, b) => G.countries[a].actionPoints - G.countries[b].actionPoints);
+    const splitCount = Math.max(3, Math.floor(sorted.length * 0.3));
+    const splitIds = sorted.slice(0, splitCount);
+    const newId = G.nextAllianceId++;
+    const colorIdx = newId % (ALLIANCE_COLORS.length + EXTRA_COLORS.length);
+    const newColor = colorIdx < ALLIANCE_COLORS.length ? ALLIANCE_COLORS[colorIdx] : EXTRA_COLORS[colorIdx - ALLIANCE_COLORS.length];
+    const newName = `${alliance.name}·分`;
+    const newAlliance = { id: newId, name: newName, color: newColor, eliminated: false, countries: [], killedByAlliance: {}, attackedByAlliance: {} };
+    G.alliances.push(newAlliance);
+    while (G.lastTurnTotalAP.length <= newId) G.lastTurnTotalAP.push(0);
+    for (const cid of splitIds) {
+      alliance.countries = alliance.countries.filter(c => c !== cid);
+      G.countries[cid].allianceId = newId;
+      newAlliance.countries.push(cid);
+    }
+    const deadMembers = alliance.countries.filter(cid => G.countries[cid].eliminated);
+    if (deadMembers.length > 0) {
+      const dr = splitIds.length / (splitIds.length + alliance.countries.filter(cid => !G.countries[cid].eliminated).length);
+      const deadToSplit = Math.round(deadMembers.length * dr);
+      const shuffledDead = [...deadMembers];
+      shuffleArray(shuffledDead);
+      for (let i = 0; i < deadToSplit && i < shuffledDead.length; i++) {
+        const cid = shuffledDead[i];
+        alliance.countries = alliance.countries.filter(c => c !== cid);
+        G.countries[cid].allianceId = newId;
+        newAlliance.countries.push(cid);
+      }
+    }
+    addLog(`💥 上帝裂解！${alliance.name}被分裂，${splitIds.length}国独立为[${newName}]！`, 'kill');
+    updateAll();
+  }
+});
+
+// ============================================================
+//  TOOLTIP
+// ============================================================
+canvas.addEventListener('mousemove', (e) => {
+  if (!G) return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const c = Math.floor((e.clientX - rect.left) * scaleX / CELL);
+  const r = Math.floor((e.clientY - rect.top) * scaleY / CELL);
+  if (r < 0 || r >= ROWS || c < 0 || c >= COLS) { document.getElementById('tooltip').style.display = 'none'; return; }
+  const cell = G.map[r][c];
+  const tip = document.getElementById('tooltip');
+  const tName = TERRAIN_NAMES[cell.terrain];
+  const tAP = TERRAIN_AP[cell.terrain];
+  const tDefE = TERRAIN_DEF_EMPTY[cell.terrain];
+  const tDefO = TERRAIN_DEF_OWNED[cell.terrain];
+  let html = `[${r},${c}] ${tName} (产${tAP}pt 防空${tDefE}/${tDefO})<br>`;
+  if (cell.owner !== null) {
+    const country = G.countries[cell.owner];
+    const alliance = G.alliances[country.allianceId];
+    html += `归属: ${country.name} (${alliance.name})<br>`;
+    html += `防御: ${cell.defLeft}/${tDefO} | 领土: ${country.cells.length}格 AP:${country.actionPoints}`;
+  } else {
+    html += `空地 防御: ${cell.defLeft}/${tDefE}`;
+  }
+  tip.innerHTML = html;
+  tip.style.display = 'block';
+  tip.style.left = (e.clientX + 14) + 'px';
+  tip.style.top  = (e.clientY + 14) + 'px';
+});
+canvas.addEventListener('mouseleave', () => { document.getElementById('tooltip').style.display = 'none'; });
+
+// ============================================================
+//  AUTO RUN
+// ============================================================
+let autoTimer = null;
+let autoInterval = 500;
+
+function stopAuto() {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  document.getElementById('btn-auto').style.display = 'inline-block';
+  document.getElementById('btn-auto').disabled = false;
+  document.getElementById('btn-stop').style.display = 'none';
+  if (G && G.phase === 'running') document.getElementById('btn-step').disabled = false;
+}
+
+function startAuto() {
+  if (autoTimer) return;
+  autoTimer = setInterval(() => {
+    if (!stepOne() || G.phase !== 'running') { stopAuto(); }
+    updateAll();
+  }, autoInterval);
+  document.getElementById('btn-auto').style.display = 'none';
+  document.getElementById('btn-stop').style.display = 'inline-block';
+  document.getElementById('btn-step').disabled = true;
+}
+
+// ============================================================
+//  BUTTONS
+// ============================================================
+function clearGodOutlines() {
+  ['btn-atk-buff','btn-def-buff','btn-meteor','btn-betray','btn-split','btn-revolt'].forEach(id => {
+    document.getElementById(id).style.outline = '';
+  });
+}
+
+document.getElementById('btn-start').addEventListener('click', () => {
+  G = createGame();
+  G.phase = 'running';
+  startTurn();
+  updateAll();
+  document.getElementById('btn-start').textContent = '↺ 重新开始';
+  document.getElementById('btn-step').disabled = false;
+  document.getElementById('btn-auto').disabled = false;
+});
+
+document.getElementById('btn-step').addEventListener('click', () => { if (!stepOne()) return; updateAll(); });
+document.getElementById('btn-auto').addEventListener('click', () => { if (G && G.phase === 'running') startAuto(); });
+document.getElementById('btn-stop').addEventListener('click', stopAuto);
+
+document.getElementById('btn-atk-buff').addEventListener('click', () => {
+  godState.mode = godState.mode === 'atk' ? null : 'atk';
+  clearGodOutlines();
+  if (godState.mode === 'atk') document.getElementById('btn-atk-buff').style.outline = '2px solid #ff0';
+  addLog(`☀ 上帝模式: ${godState.mode === 'atk' ? '点击地图选国家→攻击加成' : '关闭'}`, 'info');
+  updateAll();
+});
+document.getElementById('btn-def-buff').addEventListener('click', () => {
+  godState.mode = godState.mode === 'def' ? null : 'def';
+  clearGodOutlines();
+  if (godState.mode === 'def') document.getElementById('btn-def-buff').style.outline = '2px solid #ff0';
+  addLog(`☀ 上帝模式: ${godState.mode === 'def' ? '点击地图选国家→防御加成' : '关闭'}`, 'info');
+  updateAll();
+});
+document.getElementById('btn-meteor').addEventListener('click', () => {
+  godState.mode = godState.mode === 'meteor' ? null : 'meteor';
+  clearGodOutlines();
+  if (godState.mode === 'meteor') document.getElementById('btn-meteor').style.outline = '2px solid #ff0';
+  addLog(`☀ 上帝模式: ${godState.mode === 'meteor' ? '点击地图→陨石撞击' : '关闭'}`, 'info');
+  updateAll();
+});
+document.getElementById('btn-betray').addEventListener('click', () => {
+  godState.mode = godState.mode === 'betray' ? null : 'betray';
+  clearGodOutlines();
+  if (godState.mode === 'betray') document.getElementById('btn-betray').style.outline = '2px solid #ff0';
+  addLog(`☀ 上帝模式: ${godState.mode === 'betray' ? '点击地图→策反该国' : '关闭'}`, 'info');
+  updateAll();
+});
+document.getElementById('btn-split').addEventListener('click', () => {
+  godState.mode = godState.mode === 'split' ? null : 'split';
+  clearGodOutlines();
+  if (godState.mode === 'split') document.getElementById('btn-split').style.outline = '2px solid #ff0';
+  addLog(`☀ 上帝模式: ${godState.mode === 'split' ? '点击地图→裂解联盟' : '关闭'}`, 'info');
+  updateAll();
+});
+document.getElementById('btn-revolt').addEventListener('click', () => {
+  godState.mode = godState.mode === 'revolt' ? null : 'revolt';
+  clearGodOutlines();
+  if (godState.mode === 'revolt') document.getElementById('btn-revolt').style.outline = '2px solid #ff0';
+  addLog(`☀ 上帝模式: ${godState.mode === 'revolt' ? '点击地图→叛乱复国' : '关闭'}`, 'info');
+  updateAll();
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  stopAuto();
+  godState.mode = null;
+  clearGodOutlines();
+  G = null;
+  drawBlankMap();
+  document.getElementById('turn-info').textContent = '等待开始...';
+  document.getElementById('log-box').innerHTML = '';
+  document.getElementById('country-grid').innerHTML = '';
+  document.getElementById('pie-legend').innerHTML = '';
+  const pieCtx = document.getElementById('pie-canvas').getContext('2d');
+  pieCtx.clearRect(0, 0, 100, 100);
+  document.getElementById('alliance-list').innerHTML = '';
+  document.getElementById('btn-step').disabled = true;
+  document.getElementById('btn-auto').disabled = true;
+  document.getElementById('btn-auto').style.display = 'inline-block';
+  document.getElementById('btn-stop').style.display = 'none';
+  document.getElementById('btn-start').textContent = '▶ 开始游戏';
+  document.getElementById('win-screen').style.display = 'none';
+});
+
+document.getElementById('speed-slider').addEventListener('input', (e) => {
+  autoInterval = parseInt(e.target.value);
+  document.getElementById('speed-val').textContent = autoInterval;
+  if (autoTimer) { stopAuto(); startAuto(); }
+});
+
+// ============================================================
+//  DRAW BLANK MAP
+// ============================================================
+function drawBlankMap() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      ctx.drawImage(terrainTiles[TERRAIN_MASK[r][c]], c * CELL, r * CELL);
+    }
+  }
+}
+
+// ============================================================
+//  LEGEND BAR (with terrain icons)
+// ============================================================
+function buildLegendBar() {
+  const bar = document.getElementById('legend-bar');
+  let html = '';
+  for (let t = 0; t <= 6; t++) {
+    const ap = TERRAIN_AP[t];
+    const def = TERRAIN_DEF_EMPTY[t];
+    const defO = TERRAIN_DEF_OWNED[t];
+    const apStr = ap > 0 ? `产${ap}pt` : '0产';
+    const defStr = def >= 4 ? '高防' : '低防';
+    const label = `${TERRAIN_NAMES[t]}(${apStr},${defStr})`;
+    html += `<div class="legend-item"><canvas class="legend-icon" width="14" height="14" data-terrain="${t}"></canvas> ${label}</div>`;
+  }
+  bar.innerHTML = html;
+  // Draw icons
+  bar.querySelectorAll('canvas.legend-icon').forEach(cv => {
+    const t = parseInt(cv.dataset.terrain);
+    drawTerrainIcon(cv, t, 14);
+    cv.style.imageRendering = 'pixelated';
+  });
+}
+
+// ============================================================
+//  INTRO MINI MAP
+// ============================================================
+function drawIntroMiniMap() {
+  const mc = document.getElementById('intro-mini-map');
+  if (!mc) return;
+  const mctx = mc.getContext('2d');
+  const S = 52;
+
+  const miniBg = { 0:'#0a1928', 1:'#2a4a1a', 2:'#4a3a1a', 3:'#3a2a1a', 4:'#1a3a2a', 5:'#5a4a2a', 6:'#1a3a4a' };
+  const miniMarker = { 0:null, 1:'#5aaa3a', 2:'#6a5a3a', 3:'#1a0a00', 4:'#0a4a2a', 5:'#7a6a3a', 6:'#3a7aaa' };
+
+  function miniTerrain(r, c) {
+    if (r === 0 && c === 0) return 2; // desert
+    if (r === 1 && c === 1) return 1; // fertile
+    if (r === 1 && c === 2) return 4; // basin
+    if (r === 2 && c === 1) return 3; // hills
+    if (r === 2 && c === 2) return 5; // plateau
+    if (r === 0 && c === 3) return 6; // river
+    return 0; // ocean
+  }
+
+  const miniOwner = [
+    [0, 0, 1, 1],
+    [2, 2, 3, 3],
+    [0, 2, 3, 1],
+    [0, 2, 3, 1],
+  ];
+  const miniAllianceOf = [0, 0, 1, 1, 2, 2, 3, 3];
+  const miniColor = ['#e74c3c', '#3498db', '#2ecc71', '#e67e22'];
+  const miniName = ['甲','乙','丙','丁','戊','己','庚','辛'];
+  const miniDef = [
+    [1, 1, 2, 1],
+    [4, 2, 2, 4],
+    [4, 8, 8, 4],
+    [1, 1, 2, 1],
+  ];
+  const miniMaxDef = [
+    [1, 1, 2, 1],
+    [4, 2, 2, 4],
+    [4, 8, 8, 4],
+    [1, 1, 2, 1],
+  ];
+
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const x = c * S, y = r * S;
+      const t = miniTerrain(r, c);
+      mctx.fillStyle = miniBg[t];
+      mctx.fillRect(x, y, S, S);
+
+      // Draw terrain marker (scaled up)
+      const mc2 = miniMarker[t];
+      if (mc2) {
+        mctx.fillStyle = mc2;
+        switch (t) {
+          case 1: // fertile: dots
+            mctx.fillRect(x+10, y+5, 6, 6);
+            mctx.fillRect(x+30, y+26, 6, 6);
+            mctx.fillRect(x+38, y+10, 4, 4);
+            break;
+          case 2: // desert: dot
+            mctx.fillRect(x+15, y+15, 8, 8);
+            mctx.fillRect(x+34, y+32, 6, 6);
+            break;
+          case 3: // hills: triangle
+            mctx.beginPath();
+            mctx.moveTo(x+S/2, y+S*0.15);
+            mctx.lineTo(x+S*0.15, y+S*0.8);
+            mctx.lineTo(x+S*0.85, y+S*0.8);
+            mctx.closePath();
+            mctx.fill();
+            break;
+          case 4: // basin: center square
+            mctx.fillRect(x+S*0.2, y+S*0.2, S*0.6, S*0.6);
+            break;
+          case 5: // plateau: cross/X
+            mctx.fillRect(x+5, y+5, 8, 8);
+            mctx.fillRect(x+S-13, y+S-13, 8, 8);
+            mctx.fillRect(x+5, y+S-13, 8, 8);
+            mctx.fillRect(x+S-13, y+5, 8, 8);
+            mctx.fillRect(x+S*0.42, y+S*0.42, 8, 8);
+            break;
+          case 6: // river: lines
+            mctx.fillRect(x, y+S*0.25, S, 6);
+            mctx.fillRect(x, y+S*0.6, S, 6);
+            break;
+        }
+      }
+
+      // Owner overlay
+      const cid = miniOwner[r][c];
+      const aid = miniAllianceOf[cid];
+      mctx.fillStyle = hexAlpha(miniColor[aid], 0.65);
+      mctx.fillRect(x + 2, y + 2, S - 4, S - 4);
+      mctx.strokeStyle = '#1a1a2a';
+      mctx.lineWidth = 0.5;
+      mctx.strokeRect(x, y, S, S);
+
+      // Defense bar
+      const pct = miniDef[r][c] / miniMaxDef[r][c];
+      mctx.fillStyle = '#001100';
+      mctx.fillRect(x + 2, y + S - 6, S - 4, 4);
+      mctx.fillStyle = pct > 0.5 ? '#00cc44' : pct > 0.25 ? '#ffaa00' : '#ff3300';
+      mctx.fillRect(x + 2, y + S - 6, (S - 4) * pct, 4);
+
+      // Name
+      mctx.fillStyle = '#ffffffcc';
+      mctx.font = 'bold 14px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.textBaseline = 'middle';
+      mctx.fillText(miniName[cid], x + S / 2, y + S / 2 - 3);
+    }
+  }
+
+  // Labels
+  mctx.fillStyle = '#888';
+  mctx.font = '9px sans-serif';
+  mctx.textAlign = 'center';
+  mctx.fillText('荒漠', S * 0.5, 10);
+  mctx.fillText('河流', S * 3.5, 10);
+  mctx.font = '10px sans-serif';
+  mctx.fillText('沃野', S * 1.5, S * 1.5 - 18);
+  mctx.fillText('盆地', S * 2.5, S * 1.5 - 18);
+  mctx.fillText('丘陵', S * 1.5, S * 2.5 - 18);
+  mctx.fillText('高原', S * 2.5, S * 2.5 - 18);
+
+  const legY = S * 4 + 10;
+  for (let i = 0; i < 4; i++) {
+    mctx.fillStyle = miniColor[i];
+    mctx.fillRect(i * 52, legY, 12, 12);
+    mctx.fillStyle = '#ccc';
+    mctx.textAlign = 'left';
+    mctx.fillText(['红联盟','蓝联盟','绿联盟','橙联盟'][i], i * 52 + 16, legY + 10);
+  }
+}
+
+// ============================================================
+//  INIT
+// ============================================================
+initTerrainTiles();
+buildLegendBar();
+drawBlankMap();
+drawIntroMiniMap();
+
+document.getElementById('btn-enter-game').addEventListener('click', () => {
+  document.getElementById('intro-screen').classList.add('hidden');
+});
+</script>
+</body>
+</html>

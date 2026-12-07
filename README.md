@@ -1,4 +1,4 @@
-# World Conquest
+﻿# World Conquest
 
 回合制世界征服策略游戏。单文件 HTML，零依赖、无构建、断网可玩。
 
@@ -55,4 +55,4 @@ gen_terrain_v2.py  →  terrain_array.js  →  build_html.py  →  单文件 HTM
 
 ## License
 
-未指定许可证。如需开源授权，可后续补充 MIT / Apache-2.0 等。
+未指定许可证。如需开源授权，可后续补充 GPL-3.0 / Apache-2.0 等。
